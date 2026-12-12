@@ -15,7 +15,16 @@ const MIME_EXTENSIONS: Record<string, string> = {
   "application/pdf": "pdf",
 };
 
+const globalForDrive = globalThis as unknown as {
+  driveClient?: drive_v3.Drive;
+  rootFolderIdCache?: string;
+};
+
 function getDriveClient(): drive_v3.Drive {
+  if (globalForDrive.driveClient) {
+    return globalForDrive.driveClient;
+  }
+
   const clientId = process.env.GOOGLE_CLIENT_ID;
   const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
   const refreshToken = process.env.GOOGLE_REFRESH_TOKEN;
@@ -28,7 +37,9 @@ function getDriveClient(): drive_v3.Drive {
 
   const oauth2Client = new google.auth.OAuth2(clientId, clientSecret);
   oauth2Client.setCredentials({ refresh_token: refreshToken });
-  return google.drive({ version: "v3", auth: oauth2Client });
+  const client = google.drive({ version: "v3", auth: oauth2Client });
+  globalForDrive.driveClient = client;
+  return client;
 }
 
 function isDriveNotFoundError(error: unknown): boolean {
@@ -39,11 +50,13 @@ function isDriveNotFoundError(error: unknown): boolean {
 }
 
 function sanitizeSegment(raw: string): string {
-  return raw
-    .trim()
-    .replace(/[\\/:*?"<>|]+/g, "-")
-    .replace(/\s+/g, "_")
-    .replace(/^_+|_+$/g, "") || "Unknown";
+  return (
+    raw
+      .trim()
+      .replace(/[\\/:*?"<>|]+/g, "-")
+      .replace(/\s+/g, "_")
+      .replace(/^_+|_+$/g, "") || "Unknown"
+  );
 }
 
 function escapeDriveQueryString(value: string): string {
@@ -147,12 +160,17 @@ async function ensureRootFolder(
   drive: drive_v3.Drive,
   forceVerify: boolean
 ): Promise<string> {
+  if (!forceVerify && globalForDrive.rootFolderIdCache) {
+    return globalForDrive.rootFolderIdCache;
+  }
+
   const config = await prisma.portalConfig.findUnique({
     where: { key: ROOT_CONFIG_KEY },
     select: { value: true },
   });
 
   if (config?.value && (!forceVerify || (await isFolderValid(drive, config.value)))) {
+    globalForDrive.rootFolderIdCache = config.value;
     return config.value;
   }
 
@@ -165,24 +183,30 @@ async function ensureRootFolder(
     create: { key: ROOT_CONFIG_KEY, value: rootId },
   });
 
+  globalForDrive.rootFolderIdCache = rootId;
   return rootId;
+}
+
+export interface DriveEmployeeTarget {
+  id: string;
+  empCode: string;
+  name: string;
+  driveFolderId: string | null;
+  salaryFolderId: string | null;
+  advanceFolderId: string | null;
+  outlet: {
+    id: string;
+    name: string;
+    driveFolderId: string | null;
+  };
 }
 
 async function resolveAndCacheTargetFolder(
   drive: drive_v3.Drive,
-  employeeId: string,
+  employee: DriveEmployeeTarget,
   slipType: SlipType,
   forceVerify: boolean
 ): Promise<string> {
-  const employee = await prisma.employee.findUnique({
-    where: { id: employeeId },
-    include: { outlet: true },
-  });
-
-  if (!employee) {
-    throw new Error("Employee not found while resolving Google Drive folder.");
-  }
-
   const rootFolderId = await ensureRootFolder(drive, forceVerify);
 
   const outletRes = await ensureChildFolder(
@@ -197,6 +221,7 @@ async function resolveAndCacheTargetFolder(
       where: { id: employee.outlet.id },
       data: { driveFolderId: outletRes.folderId },
     });
+    employee.outlet.driveFolderId = outletRes.folderId;
   }
 
   const employeeFolderName = `${sanitizeSegment(employee.empCode)}_${sanitizeSegment(employee.name)}`;
@@ -267,11 +292,10 @@ async function uploadFileToFolder(
  * Staff_Salary_Portal / <Outlet> / <EmpCode>_<Name> / <Salary|Advance> / <fileName>
  *
  * Uses cached folder IDs so repeat uploads perform only 1 Google Drive API call.
- * If the cached folder returns 404, verifies/recreates missing folders and retries once.
+ * Uses optimistic path when initializing missing folders, and verifies/recreates on 404.
  */
 export async function uploadSlipToDrive(params: {
-  employeeId: string;
-  cachedTargetFolderId: string | null;
+  employee: DriveEmployeeTarget;
   slipType: SlipType;
   fileName: string;
   mimeType: string;
@@ -279,13 +303,17 @@ export async function uploadSlipToDrive(params: {
 }): Promise<{ driveFileId: string }> {
   const startedAt = performance.now();
   const drive = getDriveClient();
+  const cachedTargetFolderId =
+    params.slipType === "SALARY"
+      ? params.employee.salaryFolderId
+      : params.employee.advanceFolderId;
 
   try {
-    if (params.cachedTargetFolderId) {
+    if (cachedTargetFolderId) {
       try {
         const driveFileId = await uploadFileToFolder(
           drive,
-          params.cachedTargetFolderId,
+          cachedTargetFolderId,
           params.fileName,
           params.mimeType,
           params.buffer
@@ -296,26 +324,47 @@ export async function uploadSlipToDrive(params: {
         if (!isDriveNotFoundError(error)) {
           throw error;
         }
-        // Cached folder was deleted or trashed in Drive; recreate folder chain below.
       }
     }
 
-    const folderId = await resolveAndCacheTargetFolder(
-      drive,
-      params.employeeId,
-      params.slipType,
-      true
-    );
-
-    const driveFileId = await uploadFileToFolder(
-      drive,
-      folderId,
-      params.fileName,
-      params.mimeType,
-      params.buffer
-    );
-    metric("drive.upload", 1, { outcome: "success", cache: "miss" });
-    return { driveFileId };
+    try {
+      const folderId = await resolveAndCacheTargetFolder(
+        drive,
+        params.employee,
+        params.slipType,
+        false
+      );
+      const driveFileId = await uploadFileToFolder(
+        drive,
+        folderId,
+        params.fileName,
+        params.mimeType,
+        params.buffer
+      );
+      metric("drive.upload", 1, { outcome: "success", cache: "miss" });
+      return { driveFileId };
+    } catch (error) {
+      if (!isDriveNotFoundError(error)) {
+        throw error;
+      }
+      // Self-heal if any cached parent folder (root/outlet/employee) was deleted in Drive.
+      globalForDrive.rootFolderIdCache = undefined;
+      const folderId = await resolveAndCacheTargetFolder(
+        drive,
+        params.employee,
+        params.slipType,
+        true
+      );
+      const driveFileId = await uploadFileToFolder(
+        drive,
+        folderId,
+        params.fileName,
+        params.mimeType,
+        params.buffer
+      );
+      metric("drive.upload", 1, { outcome: "success", cache: "healed" });
+      return { driveFileId };
+    }
   } catch (error) {
     metric("drive.upload", 1, { outcome: "error" });
     throw error;

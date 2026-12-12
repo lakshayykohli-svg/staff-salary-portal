@@ -55,7 +55,7 @@ export function clearSessionCookie(response: NextResponse): void {
 
 /**
  * Verifies BOTH the JWT signature and PostgreSQL User.isActive + assigned outlets.
- * Deduplicated per-request via React.cache when called across Server Components.
+ * Uses JWT role hint to parallelize MASTER outlet lookup in a single DB round-trip.
  */
 export const getSessionStatus = cache(async (): Promise<SessionCheckResult> => {
   const cookieStore = await cookies();
@@ -69,7 +69,7 @@ export const getSessionStatus = cache(async (): Promise<SessionCheckResult> => {
     return { status: "unauthenticated" };
   }
 
-  const dbUser = await prisma.user.findUnique({
+  const userQuery = prisma.user.findUnique({
     where: { id: verified.userId },
     select: {
       id: true,
@@ -95,16 +95,28 @@ export const getSessionStatus = cache(async (): Promise<SessionCheckResult> => {
     },
   });
 
+  const [dbUser, masterOutlets] =
+    verified.role === "MASTER"
+      ? await Promise.all([
+          userQuery,
+          prisma.outlet.findMany({
+            select: { id: true, name: true },
+            orderBy: { createdAt: "asc" },
+          }),
+        ])
+      : [await userQuery, null];
+
   if (!dbUser || !dbUser.isActive) {
     return { status: "revoked" };
   }
 
   const outlets: SessionOutlet[] =
     dbUser.role === "MASTER"
-      ? await prisma.outlet.findMany({
+      ? (masterOutlets ??
+        (await prisma.outlet.findMany({
           select: { id: true, name: true },
           orderBy: { createdAt: "asc" },
-        })
+        })))
       : dbUser.outlets.map((uo) => uo.outlet);
 
   return {

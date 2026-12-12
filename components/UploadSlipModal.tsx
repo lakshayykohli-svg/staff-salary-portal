@@ -127,20 +127,25 @@ export function UploadSlipModal({
       return;
     }
 
-    // Compress image in browser (max 1600px, <= 400KB) for fast 4G upload.
+    // Compress image quickly in browser (max 1280px, <= 250KB JPEG) for fast mobile uploads.
     setCompressing(true);
     try {
+      const targetMime =
+        normalizedType === "image/webp" ? "image/webp" : "image/jpeg";
       const compressedBlob = await imageCompression(rawFile, {
-        maxSizeMB: 0.39,
-        maxWidthOrHeight: 1600,
+        maxSizeMB: 0.25,
+        maxWidthOrHeight: 1280,
+        initialQuality: 0.8,
         useWebWorker: true,
-        fileType: ALLOWED_TYPES.has(normalizedType) ? normalizedType : "image/jpeg",
+        fileType: targetMime,
       });
 
       const finalMime = ALLOWED_TYPES.has(compressedBlob.type)
         ? compressedBlob.type
-        : "image/jpeg";
-      const safeFile = new File([compressedBlob], rawFile.name || "slip.jpg", {
+        : targetMime;
+      const baseName = rawFile.name.replace(/\.[^.]+$/, "") || "slip";
+      const ext = finalMime === "image/webp" ? "webp" : "jpg";
+      const safeFile = new File([compressedBlob], `${baseName}.${ext}`, {
         type: finalMime,
       });
 

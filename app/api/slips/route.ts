@@ -47,7 +47,12 @@ function parseSlipDate(rawDate: string): Date | null {
 
 export async function POST(request: Request) {
   const startedAt = performance.now();
-  const auth = await requireApiAuth();
+  // Start reading auth and formData in parallel to overlap cookie/DB check with body parsing.
+  const [auth, formData] = await Promise.all([
+    requireApiAuth(),
+    request.formData(),
+  ]);
+
   if (auth.errorResponse) {
     return auth.errorResponse;
   }
@@ -55,7 +60,6 @@ export async function POST(request: Request) {
   const { user } = auth;
 
   try {
-    const formData = await request.formData();
     const employeeId = String(formData.get("employeeId") ?? "").trim();
     const rawType = String(formData.get("type") ?? "").trim().toUpperCase();
     const rawSlipDate = String(formData.get("slipDate") ?? "").trim();
@@ -117,17 +121,29 @@ export async function POST(request: Request) {
       );
     }
 
-    const employee = await prisma.employee.findUnique({
-      where: { id: employeeId },
-      select: {
-        id: true,
-        empCode: true,
-        name: true,
-        outletId: true,
-        salaryFolderId: true,
-        advanceFolderId: true,
-      },
-    });
+    // Read buffer and query employee concurrently to save latency.
+    const [employee, arrayBuffer] = await Promise.all([
+      prisma.employee.findUnique({
+        where: { id: employeeId },
+        select: {
+          id: true,
+          empCode: true,
+          name: true,
+          outletId: true,
+          driveFolderId: true,
+          salaryFolderId: true,
+          advanceFolderId: true,
+          outlet: {
+            select: {
+              id: true,
+              name: true,
+              driveFolderId: true,
+            },
+          },
+        },
+      }),
+      fileEntry.arrayBuffer(),
+    ]);
 
     if (!employee) {
       return NextResponse.json({ error: "Employee not found." }, { status: 404 });
@@ -148,13 +164,10 @@ export async function POST(request: Request) {
       mimeType,
     });
 
-    const buffer = Buffer.from(await fileEntry.arrayBuffer());
-    const cachedTargetFolderId =
-      slipType === "SALARY" ? employee.salaryFolderId : employee.advanceFolderId;
+    const buffer = Buffer.from(arrayBuffer);
 
     const { driveFileId } = await uploadSlipToDrive({
-      employeeId: employee.id,
-      cachedTargetFolderId,
+      employee,
       slipType,
       fileName,
       mimeType,

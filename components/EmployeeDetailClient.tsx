@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -41,72 +41,58 @@ interface EmployeeDetailClientProps {
   user: PortalUser;
   employee: EmployeeProfile;
   initialSlips: SlipItem[];
-  initialCounts: { all: number; salary: number; advance: number };
-  initialAvailableMonths: string[];
 }
 
 export function EmployeeDetailClient({
   user,
   employee,
   initialSlips,
-  initialCounts,
-  initialAvailableMonths,
 }: EmployeeDetailClientProps) {
-  const [slips, setSlips] = useState<SlipItem[]>(initialSlips);
-  const [counts, setCounts] = useState(initialCounts);
-  const [availableMonths, setAvailableMonths] = useState<string[]>(
-    initialAvailableMonths
-  );
+  const [allSlips, setAllSlips] = useState<SlipItem[]>(initialSlips);
   const [typeFilter, setTypeFilter] = useState<"ALL" | SlipTypeValue>("ALL");
   const [monthFilter, setMonthFilter] = useState<string>("");
-  const [loadingSlips, setLoadingSlips] = useState(false);
 
   const [uploadOpen, setUploadOpen] = useState(false);
   const [uploadType, setUploadType] = useState<SlipTypeValue>("SALARY");
   const [viewingSlip, setViewingSlip] = useState<SlipItem | null>(null);
-  const [confirmDeleteSlip, setConfirmDeleteSlip] = useState<SlipItem | null>(null);
+  const [confirmDeleteSlip, setConfirmDeleteSlip] = useState<SlipItem | null>(
+    null
+  );
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
-  const isFirstRender = useRef(true);
-
-  async function refreshSlips(
-    nextType: "ALL" | SlipTypeValue = typeFilter,
-    nextMonth: string = monthFilter
-  ) {
-    setLoadingSlips(true);
-    try {
-      const params = new URLSearchParams();
-      if (nextType !== "ALL") params.set("type", nextType);
-      if (nextMonth) params.set("month", nextMonth);
-      const qs = params.toString();
-      const data = await apiFetch<{
-        slips: SlipItem[];
-        counts: { all: number; salary: number; advance: number };
-        availableMonths: string[];
-      }>(`/api/employees/${employee.id}${qs ? `?${qs}` : ""}`);
-      setSlips(data.slips);
-      setCounts(data.counts);
-      setAvailableMonths(data.availableMonths);
-    } catch (err) {
-      setToast({
-        id: Date.now(),
-        type: "error",
-        text: err instanceof ApiError ? err.message : "Failed to refresh slips.",
-      });
-    } finally {
-      setLoadingSlips(false);
-    }
-  }
-
   useEffect(() => {
-    if (isFirstRender.current) {
-      isFirstRender.current = false;
-      return;
+    setAllSlips(initialSlips);
+  }, [initialSlips]);
+
+  // Compute counts, available months, and filtered rows synchronously in 0ms.
+  const { counts, availableMonths, filteredSlips } = useMemo(() => {
+    let salaryCount = 0;
+    let advanceCount = 0;
+    const months = new Set<string>();
+
+    for (const slip of allSlips) {
+      if (slip.type === "SALARY") salaryCount += 1;
+      else if (slip.type === "ADVANCE") advanceCount += 1;
+      months.add(slip.slipDate.slice(0, 7));
     }
-    void refreshSlips(typeFilter, monthFilter);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [typeFilter, monthFilter]);
+
+    const visible = allSlips.filter((slip) => {
+      if (typeFilter !== "ALL" && slip.type !== typeFilter) return false;
+      if (monthFilter && slip.slipDate.slice(0, 7) !== monthFilter) return false;
+      return true;
+    });
+
+    return {
+      counts: {
+        all: salaryCount + advanceCount,
+        salary: salaryCount,
+        advance: advanceCount,
+      },
+      availableMonths: Array.from(months).sort((a, b) => b.localeCompare(a)),
+      filteredSlips: visible,
+    };
+  }, [allSlips, typeFilter, monthFilter]);
 
   function openUpload(type: SlipTypeValue) {
     setUploadType(type);
@@ -121,13 +107,13 @@ export function EmployeeDetailClient({
       await apiFetch<{ ok: boolean }>(`/api/slips/${target.id}`, {
         method: "DELETE",
       });
+      setAllSlips((prev) => prev.filter((s) => s.id !== target.id));
       setConfirmDeleteSlip(null);
       setToast({
         id: Date.now(),
         type: "success",
         text: "Slip deleted and moved to Google Drive trash.",
       });
-      await refreshSlips(typeFilter, monthFilter);
     } catch (err) {
       setToast({
         id: Date.now(),
@@ -263,22 +249,7 @@ export function EmployeeDetailClient({
           </div>
 
           {/* History List */}
-          {loadingSlips ? (
-            <div className="space-y-2.5" aria-busy="true" aria-label="Loading slip history">
-              {[1, 2, 3].map((idx) => (
-                <div
-                  key={idx}
-                  className="flex animate-pulse items-center justify-between rounded-2xl border border-slate-200 bg-white p-4"
-                >
-                  <div className="space-y-2">
-                    <div className="h-5 w-36 rounded bg-slate-200" />
-                    <div className="h-4 w-52 rounded bg-slate-100" />
-                  </div>
-                  <div className="h-10 w-24 rounded-xl bg-slate-100" />
-                </div>
-              ))}
-            </div>
-          ) : slips.length === 0 ? (
+          {filteredSlips.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
               <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-500">
                 <Calendar className="h-6 w-6" />
@@ -296,7 +267,7 @@ export function EmployeeDetailClient({
             </div>
           ) : (
             <div className="space-y-2.5">
-              {slips.map((slip) => {
+              {filteredSlips.map((slip) => {
                 const isSalary = slip.type === "SALARY";
                 const isPdf = slip.mimeType === "application/pdf";
 
@@ -385,14 +356,20 @@ export function EmployeeDetailClient({
         employeeName={employee.name}
         empCode={employee.empCode}
         onClose={() => setUploadOpen(false)}
-        onUploaded={() => {
+        onUploaded={(newSlip) => {
           setUploadOpen(false);
+          setAllSlips((prev) =>
+            [newSlip, ...prev].sort(
+              (a, b) =>
+                b.slipDate.localeCompare(a.slipDate) ||
+                b.createdAt.localeCompare(a.createdAt)
+            )
+          );
           setToast({
             id: Date.now(),
             type: "success",
-            text: `${uploadType === "SALARY" ? "Salary" : "Advance"} slip uploaded to Google Drive.`,
+            text: `${newSlip.type === "SALARY" ? "Salary" : "Advance"} slip uploaded to Google Drive.`,
           });
-          void refreshSlips(typeFilter, monthFilter);
         }}
       />
 

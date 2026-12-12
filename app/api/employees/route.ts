@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { canAccessOutlet, requireApiAuth } from "@/lib/auth";
+import { queryEmployeeSummaries } from "@/lib/employeeQueries";
 import { prisma } from "@/lib/prisma";
 
 export async function GET(request: Request) {
@@ -14,7 +15,7 @@ export async function GET(request: Request) {
   const rawOutletId = searchParams.get("outletId")?.trim() || "";
   const rawSearch = searchParams.get("search")?.trim() || "";
 
-  let outletFilter: Prisma.EmployeeWhereInput["outletId"];
+  let outletIdFilter: string | undefined;
   if (rawOutletId && rawOutletId !== "ALL") {
     if (!canAccessOutlet(user, rawOutletId)) {
       return NextResponse.json(
@@ -22,101 +23,16 @@ export async function GET(request: Request) {
         { status: 403 }
       );
     }
-    outletFilter = rawOutletId;
-  } else if (user.role !== "MASTER") {
-    if (user.outletIds.length === 0) {
-      return NextResponse.json({ employees: [] });
-    }
-    outletFilter = { in: user.outletIds };
+    outletIdFilter = rawOutletId;
   }
 
-  const tokens = rawSearch
-    .split(/\s+/)
-    .map((t) => t.replace(/^#+/, "").trim())
-    .filter(Boolean);
-
-  const searchConditions: Prisma.EmployeeWhereInput[] = tokens.map((token) => ({
-    OR: [
-      { name: { contains: token, mode: "insensitive" } },
-      { empCode: { contains: token, mode: "insensitive" } },
-    ],
-  }));
-
-  const employees = await prisma.employee.findMany({
-    where: {
-      isActive: true,
-      ...(outletFilter ? { outletId: outletFilter } : {}),
-      ...(searchConditions.length > 0 ? { AND: searchConditions } : {}),
-    },
-    select: {
-      id: true,
-      empCode: true,
-      name: true,
-      outletId: true,
-      isActive: true,
-      createdAt: true,
-      outlet: {
-        select: { id: true, name: true },
-      },
-    },
-    orderBy: [{ name: "asc" }, { empCode: "asc" }],
+  const employees = await queryEmployeeSummaries({
+    allowedOutletIds: user.role === "MASTER" ? null : user.outletIds,
+    outletIdFilter,
+    search: rawSearch,
   });
 
-  if (employees.length === 0) {
-    return NextResponse.json({ employees: [] });
-  }
-
-  const stats = await prisma.slip.groupBy({
-    by: ["employeeId", "type"],
-    where: {
-      employeeId: { in: employees.map((e) => e.id) },
-    },
-    _count: { _all: true },
-    _max: { slipDate: true },
-  });
-
-  const summaryMap = new Map<
-    string,
-    { salaryCount: number; advanceCount: number; latestSlipDate: Date | null }
-  >();
-
-  for (const row of stats) {
-    const existing = summaryMap.get(row.employeeId) ?? {
-      salaryCount: 0,
-      advanceCount: 0,
-      latestSlipDate: null,
-    };
-
-    if (row.type === "SALARY") {
-      existing.salaryCount += row._count._all;
-    } else if (row.type === "ADVANCE") {
-      existing.advanceCount += row._count._all;
-    }
-
-    const rowMax = row._max.slipDate;
-    if (rowMax && (!existing.latestSlipDate || rowMax > existing.latestSlipDate)) {
-      existing.latestSlipDate = rowMax;
-    }
-
-    summaryMap.set(row.employeeId, existing);
-  }
-
-  const result = employees.map((emp) => {
-    const summary = summaryMap.get(emp.id);
-    const salaryCount = summary?.salaryCount ?? 0;
-    const advanceCount = summary?.advanceCount ?? 0;
-    return {
-      ...emp,
-      salaryCount,
-      advanceCount,
-      totalSlips: salaryCount + advanceCount,
-      latestSlipDate: summary?.latestSlipDate
-        ? summary.latestSlipDate.toISOString()
-        : null,
-    };
-  });
-
-  return NextResponse.json({ employees: result });
+  return NextResponse.json({ employees });
 }
 
 export async function POST(request: Request) {
@@ -157,22 +73,23 @@ export async function POST(request: Request) {
     );
   }
 
-  const outlet = await prisma.outlet.findUnique({
-    where: { id: outletId },
-    select: { id: true, name: true },
-  });
+  const [outlet, existingDuplicate] = await Promise.all([
+    prisma.outlet.findUnique({
+      where: { id: outletId },
+      select: { id: true, name: true },
+    }),
+    prisma.employee.findFirst({
+      where: {
+        outletId,
+        empCode: { equals: empCode, mode: "insensitive" },
+      },
+      select: { id: true },
+    }),
+  ]);
 
   if (!outlet) {
     return NextResponse.json({ error: "Selected outlet not found." }, { status: 404 });
   }
-
-  const existingDuplicate = await prisma.employee.findFirst({
-    where: {
-      outletId,
-      empCode: { equals: empCode, mode: "insensitive" },
-    },
-    select: { id: true },
-  });
 
   if (existingDuplicate) {
     return NextResponse.json(

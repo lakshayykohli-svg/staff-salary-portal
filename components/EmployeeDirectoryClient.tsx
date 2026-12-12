@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -8,6 +8,7 @@ import {
   FileText,
   MapPin,
   Plus,
+  RefreshCw,
   Search,
   UserPlus,
   Users,
@@ -41,53 +42,66 @@ export function EmployeeDirectoryClient({
     user.role !== "MASTER" && outlets.length === 1 ? outlets[0].id : "ALL"
   );
   const [searchQuery, setSearchQuery] = useState("");
-  const [employees, setEmployees] = useState<EmployeeSummary[]>(initialEmployees);
-  const [loading, setLoading] = useState(false);
-  const [fetchError, setFetchError] = useState("");
+  const [allEmployees, setAllEmployees] =
+    useState<EmployeeSummary[]>(initialEmployees);
+  const [refreshing, setRefreshing] = useState(false);
   const [addModalOpen, setAddModalOpen] = useState(openAddInitially);
-  const isFirstRender = useRef(true);
+
+  // Keep local state in sync with fresh server props and silently refresh counts on mount.
+  useEffect(() => {
+    setAllEmployees(initialEmployees);
+  }, [initialEmployees]);
 
   useEffect(() => {
-    if (isFirstRender.current) {
-      isFirstRender.current = false;
-      return;
-    }
-
     const controller = new AbortController();
-    const timer = setTimeout(async () => {
-      setLoading(true);
-      setFetchError("");
-      try {
-        const params = new URLSearchParams();
-        if (searchQuery.trim()) {
-          params.set("search", searchQuery.trim());
-        }
-        if (selectedOutletId && selectedOutletId !== "ALL") {
-          params.set("outletId", selectedOutletId);
-        }
-        const qs = params.toString();
-        const data = await apiFetch<{ employees: EmployeeSummary[] }>(
-          `/api/employees${qs ? `?${qs}` : ""}`,
-          { signal: controller.signal }
-        );
-        setEmployees(data.employees);
-      } catch (err) {
-        if ((err as { name?: string })?.name === "AbortError") {
-          return;
-        }
-        setFetchError("Could not load employees. Pull to refresh or retry.");
-      } finally {
-        if (!controller.signal.aborted) {
-          setLoading(false);
-        }
-      }
-    }, 150);
+    apiFetch<{ employees: EmployeeSummary[] }>("/api/employees", {
+      signal: controller.signal,
+    })
+      .then((data) => {
+        setAllEmployees(data.employees);
+      })
+      .catch(() => {
+        // Ignore silent background sync errors/aborts; initialEmployees is already rendered.
+      });
+    return () => controller.abort();
+  }, []);
 
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [searchQuery, selectedOutletId]);
+  async function handleManualRefresh() {
+    if (refreshing) return;
+    setRefreshing(true);
+    try {
+      const data = await apiFetch<{ employees: EmployeeSummary[] }>(
+        "/api/employees"
+      );
+      setAllEmployees(data.employees);
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
+  // Instant 0ms client-side filtering across outlet and search tokens ("Manoj 08", "#08", etc.).
+  const filteredEmployees = useMemo(() => {
+    const tokens = searchQuery
+      .trim()
+      .toLowerCase()
+      .split(/\s+/)
+      .map((t) => t.replace(/^#+/, "").trim())
+      .filter(Boolean);
+
+    return allEmployees.filter((emp) => {
+      if (selectedOutletId !== "ALL" && emp.outletId !== selectedOutletId) {
+        return false;
+      }
+      if (tokens.length === 0) {
+        return true;
+      }
+      const nameLower = emp.name.toLowerCase();
+      const codeLower = emp.empCode.toLowerCase();
+      return tokens.every(
+        (token) => nameLower.includes(token) || codeLower.includes(token)
+      );
+    });
+  }, [allEmployees, selectedOutletId, searchQuery]);
 
   const activeOutletName =
     selectedOutletId !== "ALL"
@@ -115,14 +129,28 @@ export function EmployeeDirectoryClient({
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setAddModalOpen(true)}
-            className="hidden min-h-12 items-center gap-2 rounded-xl bg-slate-900 px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-800 active:bg-slate-950 sm:inline-flex"
-          >
-            <UserPlus className="h-4 w-4" />
-            <span>+ Add Employee</span>
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleManualRefresh}
+              disabled={refreshing}
+              aria-label="Refresh employee list"
+              className="flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 shadow-2xs transition hover:bg-slate-100 hover:text-slate-900 disabled:opacity-50"
+            >
+              <RefreshCw
+                className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`}
+              />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setAddModalOpen(true)}
+              className="hidden min-h-11 items-center gap-2 rounded-xl bg-slate-900 px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-800 active:bg-slate-950 sm:inline-flex"
+            >
+              <UserPlus className="h-4 w-4" />
+              <span>+ Add Employee</span>
+            </button>
+          </div>
         </div>
 
         {/* Outlet Filter Pills or Outlet Badge */}
@@ -143,7 +171,7 @@ export function EmployeeDirectoryClient({
                   : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
               }`}
             >
-              All
+              All ({allEmployees.length})
             </button>
 
             {outlets.map((outlet) => {
@@ -198,29 +226,8 @@ export function EmployeeDirectoryClient({
           </div>
         </div>
 
-        {fetchError ? (
-          <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-800">
-            {fetchError}
-          </div>
-        ) : null}
-
         {/* Employee Cards List */}
-        {loading ? (
-          <div className="space-y-2.5" aria-busy="true" aria-label="Loading employees">
-            {[1, 2, 3, 4].map((idx) => (
-              <div
-                key={idx}
-                className="flex animate-pulse items-center justify-between rounded-2xl border border-slate-200 bg-white p-4"
-              >
-                <div className="space-y-2">
-                  <div className="h-5 w-44 rounded bg-slate-200" />
-                  <div className="h-4 w-56 rounded bg-slate-100" />
-                </div>
-                <div className="h-6 w-6 rounded bg-slate-100" />
-              </div>
-            ))}
-          </div>
-        ) : employees.length === 0 ? (
+        {filteredEmployees.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
             <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-500">
               <Users className="h-6 w-6" />
@@ -246,7 +253,7 @@ export function EmployeeDirectoryClient({
           </div>
         ) : (
           <div className="space-y-2.5">
-            {employees.map((emp) => (
+            {filteredEmployees.map((emp) => (
               <Link
                 key={emp.id}
                 href={`/employees/${emp.id}`}
@@ -316,6 +323,13 @@ export function EmployeeDirectoryClient({
         onClose={() => setAddModalOpen(false)}
         onCreated={(created) => {
           setAddModalOpen(false);
+          setAllEmployees((prev) =>
+            [...prev, created].sort(
+              (a, b) =>
+                a.name.localeCompare(b.name) ||
+                a.empCode.localeCompare(b.empCode)
+            )
+          );
           router.push(`/employees/${created.id}`);
         }}
       />

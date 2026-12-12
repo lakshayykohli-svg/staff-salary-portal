@@ -13,8 +13,7 @@ export default async function EmployeeDetailPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const user = await requirePageAuth();
-  const { id } = await params;
+  const [user, { id }] = await Promise.all([requirePageAuth(), params]);
 
   const employee = await prisma.employee.findUnique({
     where: { id },
@@ -24,6 +23,23 @@ export default async function EmployeeDetailPage({
       name: true,
       outletId: true,
       outlet: { select: { id: true, name: true } },
+      slips: {
+        select: {
+          id: true,
+          type: true,
+          slipDate: true,
+          note: true,
+          fileName: true,
+          mimeType: true,
+          fileSize: true,
+          uploadedById: true,
+          createdAt: true,
+          uploadedBy: {
+            select: { id: true, name: true, username: true },
+          },
+        },
+        orderBy: [{ slipDate: "desc" }, { createdAt: "desc" }],
+      },
     },
   });
 
@@ -35,46 +51,16 @@ export default async function EmployeeDetailPage({
     redirect("/");
   }
 
-  const slips = await prisma.slip.findMany({
-    where: { employeeId: id },
-    select: {
-      id: true,
-      type: true,
-      slipDate: true,
-      note: true,
-      fileName: true,
-      mimeType: true,
-      fileSize: true,
-      uploadedById: true,
-      createdAt: true,
-      uploadedBy: {
-        select: { id: true, name: true, username: true },
-      },
-    },
-    orderBy: [{ slipDate: "desc" }, { createdAt: "desc" }],
-  });
-
-  let salaryCount = 0;
-  let advanceCount = 0;
-  const monthSet = new Set<string>();
   const now = Date.now();
-
-  const initialSlips: SlipItem[] = slips.map((slip) => {
-    if (slip.type === "SALARY") salaryCount += 1;
-    if (slip.type === "ADVANCE") advanceCount += 1;
-    const slipIso = slip.slipDate.toISOString();
-    monthSet.add(slipIso.slice(0, 7));
-
-    return {
-      ...slip,
-      slipDate: slipIso,
-      createdAt: slip.createdAt.toISOString(),
-      canDelete:
-        user.role === "MASTER" ||
-        (slip.uploadedById === user.id &&
-          now - slip.createdAt.getTime() <= DELETE_WINDOW_MS),
-    };
-  });
+  const initialSlips: SlipItem[] = employee.slips.map((slip) => ({
+    ...slip,
+    slipDate: slip.slipDate.toISOString(),
+    createdAt: slip.createdAt.toISOString(),
+    canDelete:
+      user.role === "MASTER" ||
+      (slip.uploadedById === user.id &&
+        now - slip.createdAt.getTime() <= DELETE_WINDOW_MS),
+  }));
 
   return (
     <EmployeeDetailClient
@@ -86,14 +72,14 @@ export default async function EmployeeDetailPage({
         outletIds: user.outletIds,
         outlets: user.outlets,
       }}
-      employee={employee}
-      initialSlips={initialSlips}
-      initialCounts={{
-        all: salaryCount + advanceCount,
-        salary: salaryCount,
-        advance: advanceCount,
+      employee={{
+        id: employee.id,
+        empCode: employee.empCode,
+        name: employee.name,
+        outletId: employee.outletId,
+        outlet: employee.outlet,
       }}
-      initialAvailableMonths={Array.from(monthSet)}
+      initialSlips={initialSlips}
     />
   );
 }

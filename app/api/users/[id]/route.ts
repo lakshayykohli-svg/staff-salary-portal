@@ -75,7 +75,7 @@ export async function PATCH(
         { status: 400 }
       );
     }
-    updateData.passwordHash = await bcrypt.hash(body.password, 12);
+    updateData.passwordHash = await bcrypt.hash(body.password, 10);
   }
 
   let validatedOutletIds: string[] | null = null;
