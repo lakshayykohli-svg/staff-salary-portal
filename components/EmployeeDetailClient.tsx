@@ -236,7 +236,7 @@ export function EmployeeDetailClient({
                   className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-800 hover:bg-slate-50 active:bg-slate-100"
                 >
                   <Pencil className="h-3.5 w-3.5" />
-                  <span>Edit Name</span>
+                  <span>Edit Staff</span>
                 </button>
                 <button
                   type="button"
@@ -470,10 +470,12 @@ export function EmployeeDetailClient({
       {isMaster && editStaffOpen ? (
         <EditEmployeeModal
           open={editStaffOpen}
+          outlets={user.outlets}
           employee={{
             id: employee.id,
             name: employee.name,
             empCode: employee.empCode,
+            outletId: employee.outletId,
             outletName: employee.outlet.name,
           }}
           onClose={() => setEditStaffOpen(false)}
@@ -482,12 +484,14 @@ export function EmployeeDetailClient({
               ...prev,
               name: updated.name,
               empCode: updated.empCode,
+              outletId: updated.outletId,
+              outlet: updated.outlet,
             }));
             setEditStaffOpen(false);
             setToast({
               id: Date.now(),
               type: "success",
-              text: `Updated staff to ${updated.name} #${updated.empCode}.`,
+              text: `Updated staff to ${updated.name} #${updated.empCode} (${updated.outlet.name}).`,
             });
           }}
         />

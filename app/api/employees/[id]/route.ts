@@ -7,7 +7,7 @@ import {
 } from "@/lib/auth";
 import {
   buildEmployeeFolderName,
-  renameDriveFolder,
+  syncEmployeeDriveFolder,
   trashDriveFile,
 } from "@/lib/googleDrive";
 import { prisma } from "@/lib/prisma";
@@ -131,6 +131,7 @@ export async function PATCH(
   const body = (await request.json().catch(() => null)) as {
     name?: unknown;
     empCode?: unknown;
+    outletId?: unknown;
   } | null;
 
   if (!body || typeof body !== "object") {
@@ -157,10 +158,14 @@ export async function PATCH(
     body.name !== undefined ? String(body.name).trim() : existing.name;
   const nextEmpCode =
     body.empCode !== undefined ? String(body.empCode).trim() : existing.empCode;
+  const nextOutletId =
+    body.outletId !== undefined
+      ? String(body.outletId).trim()
+      : existing.outletId;
 
-  if (!nextName || !nextEmpCode) {
+  if (!nextName || !nextEmpCode || !nextOutletId) {
     return NextResponse.json(
-      { error: "Employee name and ID are required." },
+      { error: "Employee name, ID, and outlet are required." },
       { status: 400 }
     );
   }
@@ -172,52 +177,104 @@ export async function PATCH(
     );
   }
 
-  if (nextEmpCode.toLowerCase() !== existing.empCode.toLowerCase()) {
-    const dup = await prisma.employee.findFirst({
-      where: {
-        outletId: existing.outletId,
-        empCode: { equals: nextEmpCode, mode: "insensitive" },
-        NOT: { id: existing.id },
-      },
-      select: { id: true },
-    });
+  const outletChanged = nextOutletId !== existing.outletId;
+  const codeChanged =
+    nextEmpCode.toLowerCase() !== existing.empCode.toLowerCase();
+  const nameChanged = nextName !== existing.name;
 
-    if (dup) {
-      return NextResponse.json(
-        {
-          error: `Employee ID #${nextEmpCode} already exists in ${existing.outlet.name}.`,
-        },
-        { status: 409 }
-      );
-    }
+  const [targetOutlet, dup] = await Promise.all([
+    outletChanged
+      ? prisma.outlet.findUnique({
+          where: { id: nextOutletId },
+          select: { id: true, name: true, driveFolderId: true },
+        })
+      : Promise.resolve(null),
+    outletChanged || codeChanged
+      ? prisma.employee.findFirst({
+          where: {
+            outletId: nextOutletId,
+            empCode: { equals: nextEmpCode, mode: "insensitive" },
+            NOT: { id: existing.id },
+          },
+          select: { id: true },
+        })
+      : Promise.resolve(null),
+  ]);
+
+  if (outletChanged && !targetOutlet) {
+    return NextResponse.json(
+      { error: "Selected outlet not found." },
+      { status: 404 }
+    );
+  }
+
+  if (dup) {
+    const outletName = targetOutlet?.name ?? existing.outlet.name;
+    return NextResponse.json(
+      {
+        error: `Employee ID #${nextEmpCode} already exists in ${outletName}.`,
+      },
+      { status: 409 }
+    );
   }
 
   try {
-    const updated = await prisma.employee.update({
-      where: { id },
-      data: {
-        name: nextName,
-        empCode: nextEmpCode,
-      },
-      select: {
-        id: true,
-        empCode: true,
-        name: true,
-        outletId: true,
-        isActive: true,
-        createdAt: true,
-        outlet: { select: { id: true, name: true } },
-      },
+    const updated = await prisma.$transaction(async (tx) => {
+      if (outletChanged) {
+        await tx.slip.updateMany({
+          where: { employeeId: id },
+          data: { outletId: nextOutletId },
+        });
+      }
+
+      return tx.employee.update({
+        where: { id },
+        data: {
+          name: nextName,
+          empCode: nextEmpCode,
+          outletId: nextOutletId,
+        },
+        select: {
+          id: true,
+          empCode: true,
+          name: true,
+          outletId: true,
+          isActive: true,
+          createdAt: true,
+          outlet: { select: { id: true, name: true } },
+        },
+      });
     });
 
     if (
       existing.driveFolderId &&
-      (nextName !== existing.name || nextEmpCode !== existing.empCode)
+      (nameChanged || codeChanged || outletChanged)
     ) {
-      await renameDriveFolder(
-        existing.driveFolderId,
-        buildEmployeeFolderName(nextEmpCode, nextName)
-      ).catch(() => {});
+      let shouldClearDriveCache = false;
+      try {
+        const res = await syncEmployeeDriveFolder({
+          driveFolderId: existing.driveFolderId,
+          newFolderName: buildEmployeeFolderName(nextEmpCode, nextName),
+          ...(outletChanged && targetOutlet ? { targetOutlet } : {}),
+        });
+        shouldClearDriveCache = res.clearedCache;
+      } catch {
+        // If Drive move failed while outlet changed, clear cached folder IDs so future uploads go to the new outlet.
+        shouldClearDriveCache = outletChanged;
+      }
+
+      if (shouldClearDriveCache) {
+        await prisma.employee
+          .update({
+            where: { id },
+            data: {
+              driveFolderId: null,
+              salaryFolderId: null,
+              advanceFolderId: null,
+            },
+          })
+          .catch(() => {});
+      }
     }
 
     return NextResponse.json({ employee: updated });
@@ -226,9 +283,10 @@ export async function PATCH(
       error instanceof Prisma.PrismaClientKnownRequestError &&
       error.code === "P2002"
     ) {
+      const outletName = targetOutlet?.name ?? existing.outlet.name;
       return NextResponse.json(
         {
-          error: `Employee ID #${nextEmpCode} already exists in ${existing.outlet.name}.`,
+          error: `Employee ID #${nextEmpCode} already exists in ${outletName}.`,
         },
         { status: 409 }
       );

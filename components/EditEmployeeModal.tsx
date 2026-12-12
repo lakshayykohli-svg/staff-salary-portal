@@ -3,25 +3,36 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { AlertCircle, Loader2, Pencil, X } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/apiClient";
+import type { OutletItem } from "@/lib/types";
 
 interface EditEmployeeModalProps {
   open: boolean;
+  outlets: OutletItem[];
   employee: {
     id: string;
     name: string;
     empCode: string;
+    outletId: string;
     outletName: string;
   } | null;
   onClose: () => void;
-  onUpdated: (updated: { id: string; name: string; empCode: string }) => void;
+  onUpdated: (updated: {
+    id: string;
+    name: string;
+    empCode: string;
+    outletId: string;
+    outlet: OutletItem;
+  }) => void;
 }
 
 export function EditEmployeeModal({
   open,
+  outlets,
   employee,
   onClose,
   onUpdated,
 }: EditEmployeeModalProps) {
+  const [outletId, setOutletId] = useState("");
   const [name, setName] = useState("");
   const [empCode, setEmpCode] = useState("");
   const [error, setError] = useState("");
@@ -29,6 +40,7 @@ export function EditEmployeeModal({
 
   useEffect(() => {
     if (!open || !employee) return;
+    setOutletId(employee.outletId);
     setName(employee.name);
     setEmpCode(employee.empCode);
     setError("");
@@ -54,6 +66,11 @@ export function EditEmployeeModal({
     const trimmedName = name.trim();
     const trimmedCode = empCode.trim();
 
+    if (!outletId) {
+      setError("Please select an outlet.");
+      return;
+    }
+
     if (!trimmedName || !trimmedCode) {
       setError("Staff name and Employee ID are required.");
       return;
@@ -62,11 +79,18 @@ export function EditEmployeeModal({
     setSaving(true);
     try {
       const data = await apiFetch<{
-        employee: { id: string; name: string; empCode: string };
+        employee: {
+          id: string;
+          name: string;
+          empCode: string;
+          outletId: string;
+          outlet: OutletItem;
+        };
       }>(`/api/employees/${employee.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          outletId,
           name: trimmedName,
           empCode: trimmedCode,
         }),
@@ -109,7 +133,7 @@ export function EditEmployeeModal({
                 Edit Staff Details
               </h2>
               <p className="text-xs text-slate-500">
-                Outlet: {employee.outletName}
+                Update name, ID, or transfer outlet
               </p>
             </div>
           </div>
@@ -136,6 +160,28 @@ export function EditEmployeeModal({
         ) : null}
 
         <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <label
+              htmlFor="edit-staff-outlet"
+              className="mb-1.5 block text-sm font-semibold text-slate-800"
+            >
+              Outlet
+            </label>
+            <select
+              id="edit-staff-outlet"
+              value={outletId}
+              onChange={(e) => setOutletId(e.target.value)}
+              className="min-h-12 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-base font-medium text-slate-900 focus:border-[#E10600] focus:ring-2 focus:ring-[#E10600]/15 focus:outline-none"
+              required
+            >
+              {outlets.map((outlet) => (
+                <option key={outlet.id} value={outlet.id}>
+                  {outlet.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
           <div>
             <label
               htmlFor="edit-staff-name"

@@ -412,19 +412,55 @@ export async function getDriveFileStream(
   return { stream: webStream, contentLength };
 }
 
-export async function renameDriveFolder(
-  folderId: string,
-  newName: string
-): Promise<void> {
+export async function syncEmployeeDriveFolder(params: {
+  driveFolderId: string;
+  newFolderName: string;
+  targetOutlet?: {
+    id: string;
+    name: string;
+    driveFolderId: string | null;
+  };
+}): Promise<{ clearedCache: boolean }> {
   const drive = getDriveClient();
   try {
-    await drive.files.update({
-      fileId: folderId,
-      requestBody: { name: newName },
-    });
+    if (params.targetOutlet) {
+      const rootFolderId = await ensureRootFolder(drive, false);
+      const outletRes = await ensureChildFolder(
+        drive,
+        params.targetOutlet.name,
+        rootFolderId,
+        params.targetOutlet.driveFolderId,
+        false
+      );
+      if (outletRes.changed) {
+        await prisma.outlet.update({
+          where: { id: params.targetOutlet.id },
+          data: { driveFolderId: outletRes.folderId },
+        });
+      }
+
+      const fileMeta = await drive.files.get({
+        fileId: params.driveFolderId,
+        fields: "id, parents",
+      });
+      const currentParents = fileMeta.data.parents?.join(",") || "";
+
+      await drive.files.update({
+        fileId: params.driveFolderId,
+        addParents: outletRes.folderId,
+        ...(currentParents ? { removeParents: currentParents } : {}),
+        requestBody: { name: params.newFolderName },
+      });
+    } else {
+      await drive.files.update({
+        fileId: params.driveFolderId,
+        requestBody: { name: params.newFolderName },
+      });
+    }
+    return { clearedCache: false };
   } catch (error) {
     if (isDriveNotFoundError(error)) {
-      return;
+      return { clearedCache: true };
     }
     throw error;
   }
