@@ -4,18 +4,20 @@ import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "r
 import imageCompression from "browser-image-compression";
 import {
   AlertCircle,
-  Calendar,
+  CalendarCheck,
   Camera,
   CheckCircle2,
   FileText,
   Loader2,
+  Lock,
   Upload,
   X,
 } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/apiClient";
 import {
   formatFileSize,
-  getTodayLocalDateInput,
+  formatSlipDate,
+  getLiveIstDateString,
   type SlipItem,
   type SlipTypeValue,
 } from "@/lib/types";
@@ -52,7 +54,7 @@ export function UploadSlipModal({
   const cameraInputRef = useRef<HTMLInputElement>(null);
 
   const [slipType, setSlipType] = useState<SlipTypeValue>(initialType);
-  const [slipDate, setSlipDate] = useState<string>(getTodayLocalDateInput);
+  const [liveDateDisplay, setLiveDateDisplay] = useState<string>("");
   const [note, setNote] = useState("");
   const [preparedFile, setPreparedFile] = useState<File | null>(null);
   const [originalSize, setOriginalSize] = useState<number | null>(null);
@@ -64,7 +66,7 @@ export function UploadSlipModal({
   useEffect(() => {
     if (!open) return;
     setSlipType(initialType);
-    setSlipDate(getTodayLocalDateInput());
+    setLiveDateDisplay(formatSlipDate(getLiveIstDateString()));
     setNote("");
     setPreparedFile(null);
     setOriginalSize(null);
@@ -180,10 +182,6 @@ export function UploadSlipModal({
     if (uploading || compressing) return;
 
     setError("");
-    if (!slipDate) {
-      setError("Please select the slip date.");
-      return;
-    }
     if (!preparedFile) {
       setError("Please select or capture a slip image or PDF.");
       return;
@@ -194,7 +192,6 @@ export function UploadSlipModal({
       const formData = new FormData();
       formData.append("employeeId", employeeId);
       formData.append("type", slipType);
-      formData.append("slipDate", slipDate);
       if (note.trim()) {
         formData.append("note", note.trim());
       }
@@ -207,11 +204,10 @@ export function UploadSlipModal({
 
       onUploaded(data.slip);
     } catch (err) {
-      // Preserve selected date, note, and prepared file on failure so user can retry immediately.
       setError(
         err instanceof ApiError
           ? err.message
-          : "Upload failed. Your selected date and file are preserved—please retry."
+          : "Upload failed. Your file is preserved—please retry."
       );
       setUploading(false);
     }
@@ -221,7 +217,7 @@ export function UploadSlipModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/55 p-0 backdrop-blur-[1px] sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 p-0 backdrop-blur-[1px] sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="upload-slip-title"
@@ -290,25 +286,23 @@ export function UploadSlipModal({
         ) : null}
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          {/* Date Picker */}
-          <div>
-            <label
-              htmlFor="slip-date"
-              className="mb-1.5 block text-sm font-semibold text-slate-800"
-            >
-              Slip Date
-            </label>
-            <div className="relative">
-              <Calendar className="pointer-events-none absolute top-1/2 left-3.5 h-5 w-5 -translate-y-1/2 text-slate-400" />
-              <input
-                id="slip-date"
-                type="date"
-                value={slipDate}
-                onChange={(e) => setSlipDate(e.target.value)}
-                className="min-h-12 w-full rounded-xl border border-slate-300 bg-white pr-4 pl-11 text-base font-medium text-slate-900 focus:border-slate-900 focus:ring-2 focus:ring-slate-900/15 focus:outline-none"
-                required
-              />
+          {/* Read-Only Live Date (No Manual Date Selection) */}
+          <div className="flex min-h-12 items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
+            <div className="flex items-center gap-2.5">
+              <CalendarCheck className="h-5 w-5 text-[#E10600]" />
+              <div>
+                <p className="text-[11px] font-bold tracking-wide text-slate-500 uppercase">
+                  Live Date (Auto-Stamped)
+                </p>
+                <p className="text-sm font-bold text-slate-900">
+                  {liveDateDisplay}
+                </p>
+              </div>
             </div>
+            <span className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 ring-1 ring-slate-200">
+              <Lock className="h-3 w-3 text-slate-500" />
+              Today Only
+            </span>
           </div>
 
           {/* File Upload Area */}
@@ -356,7 +350,7 @@ export function UploadSlipModal({
                   onClick={() => cameraInputRef.current?.click()}
                   className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-800 hover:bg-slate-50 active:bg-slate-100 sm:hidden"
                 >
-                  <Camera className="h-4 w-4 text-slate-600" />
+                  <Camera className="h-4 w-4 text-[#E10600]" />
                   <span>Take Photo with Camera</span>
                 </button>
               </div>
@@ -364,7 +358,7 @@ export function UploadSlipModal({
               <div className="flex min-h-28 flex-col items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-slate-50 p-5 text-center">
                 <Loader2 className="h-6 w-6 animate-spin text-slate-700" />
                 <p className="text-sm font-semibold text-slate-800">
-                  Compressing image for fast upload...
+                  Optimizing image for fast upload...
                 </p>
               </div>
             ) : preparedFile ? (
@@ -434,10 +428,10 @@ export function UploadSlipModal({
               onChange={(e) => setNote(e.target.value)}
               placeholder={
                 isSalary
-                  ? "e.g. Dec Salary ₹18,500"
+                  ? "e.g. Salary ₹18,500"
                   : "e.g. Advance ₹3,000 cash"
               }
-              className="min-h-12 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-base text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:ring-2 focus:ring-slate-900/15 focus:outline-none"
+              className="min-h-12 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-base text-slate-900 placeholder:text-slate-400 focus:border-[#E10600] focus:ring-2 focus:ring-[#E10600]/15 focus:outline-none"
             />
           </div>
 

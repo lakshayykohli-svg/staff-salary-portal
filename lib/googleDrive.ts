@@ -59,6 +59,10 @@ function sanitizeSegment(raw: string): string {
   );
 }
 
+export function buildEmployeeFolderName(empCode: string, name: string): string {
+  return `${sanitizeSegment(empCode)}_${sanitizeSegment(name)}`;
+}
+
 function escapeDriveQueryString(value: string): string {
   return value.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
 }
@@ -224,7 +228,7 @@ async function resolveAndCacheTargetFolder(
     employee.outlet.driveFolderId = outletRes.folderId;
   }
 
-  const employeeFolderName = `${sanitizeSegment(employee.empCode)}_${sanitizeSegment(employee.name)}`;
+  const employeeFolderName = buildEmployeeFolderName(employee.empCode, employee.name);
   const empRes = await ensureChildFolder(
     drive,
     employeeFolderName,
@@ -406,6 +410,24 @@ export async function getDriveFileStream(
   });
 
   return { stream: webStream, contentLength };
+}
+
+export async function renameDriveFolder(
+  folderId: string,
+  newName: string
+): Promise<void> {
+  const drive = getDriveClient();
+  try {
+    await drive.files.update({
+      fileId: folderId,
+      requestBody: { name: newName },
+    });
+  } catch (error) {
+    if (isDriveNotFoundError(error)) {
+      return;
+    }
+    throw error;
+  }
 }
 
 export async function trashDriveFile(driveFileId: string): Promise<void> {

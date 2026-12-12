@@ -133,7 +133,7 @@ export function UsersClient({
           <button
             type="button"
             onClick={openCreateModal}
-            className="inline-flex min-h-12 items-center gap-2 rounded-xl bg-slate-900 px-4 text-sm font-semibold text-white shadow-sm hover:bg-slate-800 active:bg-slate-950"
+            className="inline-flex min-h-12 items-center gap-2 rounded-xl bg-[#E10600] px-4 text-sm font-bold text-white shadow-sm hover:bg-[#c20500] active:bg-[#a60400]"
           >
             <UserPlus className="h-4 w-4" />
             <span>+ Create New User</span>

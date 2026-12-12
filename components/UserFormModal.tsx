@@ -338,7 +338,7 @@ export function UserFormModal({
             <button
               type="submit"
               disabled={submitting}
-              className="flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 text-sm font-semibold text-white shadow-sm hover:bg-slate-800 disabled:opacity-60"
+              className="flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-[#E10600] px-4 text-sm font-bold text-white shadow-sm hover:bg-[#c20500] disabled:opacity-60"
             >
               {submitting ? (
                 <>

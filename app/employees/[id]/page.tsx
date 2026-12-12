@@ -6,8 +6,6 @@ import { EmployeeDetailClient } from "@/components/EmployeeDetailClient";
 
 export const dynamic = "force-dynamic";
 
-const DELETE_WINDOW_MS = 24 * 60 * 60 * 1000;
-
 export default async function EmployeeDetailPage({
   params,
 }: {
@@ -51,15 +49,12 @@ export default async function EmployeeDetailPage({
     redirect("/");
   }
 
-  const now = Date.now();
+  const isMaster = user.role === "MASTER";
   const initialSlips: SlipItem[] = employee.slips.map((slip) => ({
     ...slip,
     slipDate: slip.slipDate.toISOString(),
     createdAt: slip.createdAt.toISOString(),
-    canDelete:
-      user.role === "MASTER" ||
-      (slip.uploadedById === user.id &&
-        now - slip.createdAt.getTime() <= DELETE_WINDOW_MS),
+    canDelete: isMaster,
   }));
 
   return (

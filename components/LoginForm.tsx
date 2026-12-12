@@ -3,15 +3,7 @@
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import {
-  AlertCircle,
-  Eye,
-  EyeOff,
-  FileSpreadsheet,
-  Loader2,
-  Lock,
-  User,
-} from "lucide-react";
+import { AlertCircle, Eye, EyeOff, Loader2, Lock, User } from "lucide-react";
 
 export function LoginForm({ initialError }: { initialError?: string }) {
   const router = useRouter();
@@ -28,7 +20,7 @@ export function LoginForm({ initialError }: { initialError?: string }) {
     setError("");
     const trimmedUsername = username.trim().toLowerCase();
     if (!trimmedUsername || !password) {
-      setError("Please enter both username and password.");
+      setError("Please enter both Login ID and Password.");
       return;
     }
 
@@ -58,19 +50,30 @@ export function LoginForm({ initialError }: { initialError?: string }) {
     }
   }
 
+  function handleReset() {
+    if (loading) return;
+    setUsername("");
+    setPassword("");
+    setError("");
+    setShowPassword(false);
+  }
+
   return (
-    <div className="flex min-h-screen flex-col justify-center bg-slate-50 px-4 py-8">
+    <div className="flex min-h-screen flex-col justify-center bg-[#eef2f6] px-4 py-8">
       <div className="mx-auto w-full max-w-md">
-        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-md sm:p-8">
           <div className="mb-6 flex flex-col items-center text-center">
-            <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-900 text-white shadow-sm">
-              <FileSpreadsheet className="h-7 w-7" />
-            </div>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-              StaffPay Portal
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/srdc-logo.png"
+              alt="SRDC — Sita Ram Diwan Chand"
+              className="mb-4 h-28 w-auto rounded-2xl object-contain shadow-sm"
+            />
+            <h1 className="text-2xl font-bold tracking-tight text-slate-800">
+              Login
             </h1>
-            <p className="mt-1 text-sm text-slate-600">
-              Salary &amp; Advance Slip Management
+            <p className="mt-1 text-xs font-semibold tracking-wide text-slate-500 uppercase">
+              SRDC Staff Salary &amp; Advance Portal
             </p>
           </div>
 
@@ -88,9 +91,9 @@ export function LoginForm({ initialError }: { initialError?: string }) {
             <div>
               <label
                 htmlFor="username"
-                className="mb-1.5 block text-sm font-semibold text-slate-800"
+                className="mb-1.5 block text-sm font-semibold text-slate-700"
               >
-                Username
+                Login Id
               </label>
               <div className="relative">
                 <User className="pointer-events-none absolute top-1/2 left-3.5 h-5 w-5 -translate-y-1/2 text-slate-400" />
@@ -104,8 +107,8 @@ export function LoginForm({ initialError }: { initialError?: string }) {
                   spellCheck={false}
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  placeholder="Enter your username"
-                  className="min-h-12 w-full rounded-xl border border-slate-300 bg-white pr-4 pl-11 text-base text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:ring-2 focus:ring-slate-900/15 focus:outline-none"
+                  placeholder="Login Id"
+                  className="min-h-12 w-full rounded-xl border border-slate-300 bg-white pr-4 pl-11 text-base text-slate-900 placeholder:text-slate-400 focus:border-[#E10600] focus:ring-2 focus:ring-[#E10600]/15 focus:outline-none"
                   required
                 />
               </div>
@@ -114,7 +117,7 @@ export function LoginForm({ initialError }: { initialError?: string }) {
             <div>
               <label
                 htmlFor="password"
-                className="mb-1.5 block text-sm font-semibold text-slate-800"
+                className="mb-1.5 block text-sm font-semibold text-slate-700"
               >
                 Password
               </label>
@@ -127,8 +130,8 @@ export function LoginForm({ initialError }: { initialError?: string }) {
                   autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Enter your password"
-                  className="min-h-12 w-full rounded-xl border border-slate-300 bg-white pr-12 pl-11 text-base text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:ring-2 focus:ring-slate-900/15 focus:outline-none"
+                  placeholder="Password"
+                  className="min-h-12 w-full rounded-xl border border-slate-300 bg-white pr-12 pl-11 text-base text-slate-900 placeholder:text-slate-400 focus:border-[#E10600] focus:ring-2 focus:ring-[#E10600]/15 focus:outline-none"
                   required
                 />
                 <button
@@ -146,25 +149,36 @@ export function LoginForm({ initialError }: { initialError?: string }) {
               </div>
             </div>
 
-            <button
-              type="submit"
-              disabled={loading}
-              className="mt-2 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 text-base font-semibold text-white shadow-sm transition hover:bg-slate-800 active:bg-slate-950 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {loading ? (
-                <>
-                  <Loader2 className="h-5 w-5 animate-spin" />
-                  <span>Signing In...</span>
-                </>
-              ) : (
-                <span>Sign In</span>
-              )}
-            </button>
+            <div className="space-y-2.5 pt-2">
+              <button
+                type="submit"
+                disabled={loading}
+                className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#00A878] px-4 text-base font-bold text-white shadow-sm transition hover:bg-[#00946a] active:bg-[#007f5a] disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {loading ? (
+                  <>
+                    <Loader2 className="h-5 w-5 animate-spin" />
+                    <span>Signing In...</span>
+                  </>
+                ) : (
+                  <span>Login</span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleReset}
+                disabled={loading}
+                className="flex min-h-12 w-full items-center justify-center rounded-xl bg-[#FB5666] px-4 text-base font-bold text-white shadow-sm transition hover:bg-[#f04455] active:bg-[#de3546] disabled:opacity-60"
+              >
+                Reset
+              </button>
+            </div>
           </form>
         </div>
 
         <p className="mt-5 text-center text-xs text-slate-500">
-          Authorized internal staff portal &bull;{" "}
+          Sita Ram Diwan Chand &bull; Internal Portal &bull;{" "}
           <Link
             href="/privacy"
             className="font-semibold text-slate-700 underline underline-offset-2 hover:text-slate-900"

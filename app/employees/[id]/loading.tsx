@@ -1,7 +1,7 @@
 export default function EmployeeDetailLoading() {
   return (
-    <div className="min-h-screen bg-slate-50">
-      <div className="h-16 border-b border-slate-200 bg-white" />
+    <div className="min-h-screen bg-[#eef2f6]">
+      <div className="h-16 border-b-2 border-[#E10600] bg-[#0d0f12]" />
       <div className="mx-auto max-w-4xl space-y-5 px-4 py-6 sm:px-6">
         <div className="rounded-2xl border border-slate-200 bg-white p-5">
           <div className="flex items-center gap-3">

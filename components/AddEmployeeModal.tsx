@@ -225,7 +225,7 @@ export function AddEmployeeModal({
             <button
               type="submit"
               disabled={submitting}
-              className="flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 text-sm font-semibold text-white shadow-sm hover:bg-slate-800 active:bg-slate-950 disabled:opacity-60"
+              className="flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-[#00A878] px-4 text-sm font-bold text-white shadow-sm hover:bg-[#00946a] active:bg-[#007f5a] disabled:opacity-60"
             >
               {submitting ? (
                 <>

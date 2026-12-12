@@ -8,6 +8,7 @@ import {
   uploadSlipToDrive,
 } from "@/lib/googleDrive";
 import { prisma } from "@/lib/prisma";
+import { getLiveIstDateString } from "@/lib/types";
 
 const MAX_FILE_SIZE_BYTES = 4 * 1024 * 1024; // 4MB limit
 const ALLOWED_MIME_TYPES = new Set([
@@ -23,31 +24,8 @@ function normalizeMimeType(rawType: string): string {
   return lower;
 }
 
-function parseSlipDate(rawDate: string): Date | null {
-  const trimmed = rawDate.trim();
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
-  if (!match) return null;
-
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  const parsed = new Date(Date.UTC(year, month - 1, day, 0, 0, 0));
-
-  if (
-    Number.isNaN(parsed.getTime()) ||
-    parsed.getUTCFullYear() !== year ||
-    parsed.getUTCMonth() !== month - 1 ||
-    parsed.getUTCDate() !== day
-  ) {
-    return null;
-  }
-
-  return parsed;
-}
-
 export async function POST(request: Request) {
   const startedAt = performance.now();
-  // Start reading auth and formData in parallel to overlap cookie/DB check with body parsing.
   const [auth, formData] = await Promise.all([
     requireApiAuth(),
     request.formData(),
@@ -62,7 +40,6 @@ export async function POST(request: Request) {
   try {
     const employeeId = String(formData.get("employeeId") ?? "").trim();
     const rawType = String(formData.get("type") ?? "").trim().toUpperCase();
-    const rawSlipDate = String(formData.get("slipDate") ?? "").trim();
     const rawNote = String(formData.get("note") ?? "").trim();
     const fileEntry = formData.get("file");
 
@@ -81,13 +58,9 @@ export async function POST(request: Request) {
     }
     const slipType: SlipType = rawType;
 
-    const slipDate = parseSlipDate(rawSlipDate);
-    if (!slipDate) {
-      return NextResponse.json(
-        { error: "Please select a valid slip date (YYYY-MM-DD)." },
-        { status: 400 }
-      );
-    }
+    // Always stamp with the live server date (India Standard Time) — manual date selection is disabled.
+    const liveDateStr = getLiveIstDateString();
+    const slipDate = new Date(`${liveDateStr}T00:00:00.000Z`);
 
     if (!(fileEntry instanceof File) || fileEntry.size === 0) {
       return NextResponse.json(
@@ -121,7 +94,6 @@ export async function POST(request: Request) {
       );
     }
 
-    // Read buffer and query employee concurrently to save latency.
     const [employee, arrayBuffer] = await Promise.all([
       prisma.employee.findUnique({
         where: { id: employeeId },
@@ -211,7 +183,7 @@ export async function POST(request: Request) {
             ...createdSlip,
             slipDate: createdSlip.slipDate.toISOString(),
             createdAt: createdSlip.createdAt.toISOString(),
-            canDelete: true,
+            canDelete: user.role === "MASTER",
           },
         },
         { status: 201 }

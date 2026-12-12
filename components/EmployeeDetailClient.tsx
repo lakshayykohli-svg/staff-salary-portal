@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   Calendar,
@@ -10,6 +11,7 @@ import {
   FileText,
   Loader2,
   MapPin,
+  Pencil,
   Plus,
   Trash2,
   User as UserIcon,
@@ -28,6 +30,7 @@ import { PortalShell } from "@/components/PortalShell";
 import { Toast, type ToastMessage } from "@/components/Toast";
 import { UploadSlipModal } from "@/components/UploadSlipModal";
 import { SlipViewerModal } from "@/components/SlipViewerModal";
+import { EditEmployeeModal } from "@/components/EditEmployeeModal";
 
 interface EmployeeProfile {
   id: string;
@@ -45,9 +48,13 @@ interface EmployeeDetailClientProps {
 
 export function EmployeeDetailClient({
   user,
-  employee,
+  employee: initialEmployee,
   initialSlips,
 }: EmployeeDetailClientProps) {
+  const router = useRouter();
+  const isMaster = user.role === "MASTER";
+
+  const [employee, setEmployee] = useState<EmployeeProfile>(initialEmployee);
   const [allSlips, setAllSlips] = useState<SlipItem[]>(initialSlips);
   const [typeFilter, setTypeFilter] = useState<"ALL" | SlipTypeValue>("ALL");
   const [monthFilter, setMonthFilter] = useState<string>("");
@@ -58,14 +65,22 @@ export function EmployeeDetailClient({
   const [confirmDeleteSlip, setConfirmDeleteSlip] = useState<SlipItem | null>(
     null
   );
-  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deletingSlipId, setDeletingSlipId] = useState<string | null>(null);
+
+  const [editStaffOpen, setEditStaffOpen] = useState(false);
+  const [confirmDeleteStaff, setConfirmDeleteStaff] = useState(false);
+  const [deletingStaff, setDeletingStaff] = useState(false);
+
   const [toast, setToast] = useState<ToastMessage | null>(null);
+
+  useEffect(() => {
+    setEmployee(initialEmployee);
+  }, [initialEmployee]);
 
   useEffect(() => {
     setAllSlips(initialSlips);
   }, [initialSlips]);
 
-  // Compute counts, available months, and filtered rows synchronously in 0ms.
   const { counts, availableMonths, filteredSlips } = useMemo(() => {
     let salaryCount = 0;
     let advanceCount = 0;
@@ -99,10 +114,10 @@ export function EmployeeDetailClient({
     setUploadOpen(true);
   }
 
-  async function handleConfirmDelete() {
-    if (!confirmDeleteSlip || deletingId) return;
+  async function handleConfirmDeleteSlip() {
+    if (!confirmDeleteSlip || deletingSlipId) return;
     const target = confirmDeleteSlip;
-    setDeletingId(target.id);
+    setDeletingSlipId(target.id);
     try {
       await apiFetch<{ ok: boolean }>(`/api/slips/${target.id}`, {
         method: "DELETE",
@@ -121,7 +136,29 @@ export function EmployeeDetailClient({
         text: err instanceof ApiError ? err.message : "Failed to delete slip.",
       });
     } finally {
-      setDeletingId(null);
+      setDeletingSlipId(null);
+    }
+  }
+
+  async function handleConfirmDeleteStaff() {
+    if (deletingStaff) return;
+    setDeletingStaff(true);
+    try {
+      await apiFetch<{ ok: boolean }>(`/api/employees/${employee.id}`, {
+        method: "DELETE",
+      });
+      router.push("/");
+      router.refresh();
+    } catch (err) {
+      setToast({
+        id: Date.now(),
+        type: "error",
+        text:
+          err instanceof ApiError
+            ? err.message
+            : "Failed to delete staff member.",
+      });
+      setDeletingStaff(false);
     }
   }
 
@@ -129,14 +166,15 @@ export function EmployeeDetailClient({
     <PortalShell
       user={user}
       activeTab="employees"
+      pageTitle={`${employee.name} #${employee.empCode}`}
       activeOutletLabel={employee.outlet.name}
     >
       <Toast toast={toast} onDismiss={() => setToast(null)} />
 
       <div className="mx-auto max-w-4xl space-y-5">
         {/* Header Card */}
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs sm:p-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs sm:p-5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex min-w-0 items-center gap-3">
               <Link
                 href="/"
@@ -148,16 +186,16 @@ export function EmployeeDetailClient({
 
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h1 className="truncate text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
+                  <h1 className="truncate text-xl font-extrabold tracking-tight text-slate-900 sm:text-2xl">
                     {employee.name}
                   </h1>
-                  <span className="rounded-lg bg-slate-900 px-2.5 py-0.5 text-sm font-bold text-white">
+                  <span className="rounded-lg bg-[#0d0f12] px-2.5 py-0.5 text-sm font-bold text-white">
                     #{employee.empCode}
                   </span>
                 </div>
                 <div className="mt-1 flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-600">
-                  <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-slate-700">
-                    <MapPin className="h-3.5 w-3.5 text-slate-500" />
+                  <span className="inline-flex items-center gap-1 rounded-full border border-red-200 bg-red-50 px-2.5 py-0.5 font-bold text-[#c20500]">
+                    <MapPin className="h-3.5 w-3.5" />
                     {employee.outlet.name}
                   </span>
                   <span>
@@ -166,6 +204,28 @@ export function EmployeeDetailClient({
                 </div>
               </div>
             </div>
+
+            {/* Master-Only Edit & Delete Staff Buttons */}
+            {isMaster ? (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditStaffOpen(true)}
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-800 hover:bg-slate-50 active:bg-slate-100"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                  <span>Edit Name</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeleteStaff(true)}
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3 text-xs font-bold text-red-700 hover:bg-red-100"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Delete Staff</span>
+                </button>
+              </div>
+            ) : null}
           </div>
 
           {/* Primary Action Bar (2 Large Side-by-Side Buttons) */}
@@ -193,14 +253,13 @@ export function EmployeeDetailClient({
         {/* History Filters */}
         <section aria-label="Slip history" className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2.5">
-            {/* Filter Tabs */}
             <div className="flex gap-1.5 rounded-xl border border-slate-200 bg-white p-1">
               <button
                 type="button"
                 onClick={() => setTypeFilter("ALL")}
                 className={`min-h-10 rounded-lg px-3.5 text-sm font-semibold transition ${
                   typeFilter === "ALL"
-                    ? "bg-slate-900 text-white shadow-2xs"
+                    ? "bg-[#0d0f12] text-white shadow-2xs"
                     : "text-slate-600 hover:bg-slate-100"
                 }`}
               >
@@ -230,13 +289,12 @@ export function EmployeeDetailClient({
               </button>
             </div>
 
-            {/* Month / Year Filter */}
             <div className="flex items-center gap-2">
               <select
                 aria-label="Filter by month"
                 value={monthFilter}
                 onChange={(e) => setMonthFilter(e.target.value)}
-                className="min-h-11 rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-800 focus:border-slate-900 focus:outline-none"
+                className="min-h-11 rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-800 focus:border-[#E10600] focus:outline-none"
               >
                 <option value="">All Months</option>
                 {availableMonths.map((ym) => (
@@ -250,7 +308,7 @@ export function EmployeeDetailClient({
 
           {/* History List */}
           {filteredSlips.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
+            <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center shadow-2xs">
               <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-500">
                 <Calendar className="h-6 w-6" />
               </div>
@@ -283,7 +341,7 @@ export function EmployeeDetailClient({
                         setViewingSlip(slip);
                       }
                     }}
-                    className="group flex cursor-pointer flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs transition hover:border-slate-300 hover:shadow-sm active:bg-slate-50 sm:flex-row sm:items-center sm:justify-between"
+                    className="group flex cursor-pointer flex-col gap-3 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs transition hover:border-slate-300 hover:shadow-sm active:bg-slate-50 sm:flex-row sm:items-center sm:justify-between"
                   >
                     <div className="min-w-0 flex-1 space-y-1.5">
                       <div className="flex flex-wrap items-center gap-2">
@@ -305,7 +363,8 @@ export function EmployeeDetailClient({
                           ) : (
                             <FileImage className="h-3.5 w-3.5 text-slate-500" />
                           )}
-                          {isPdf ? "PDF" : "Photo"} &bull; {formatFileSize(slip.fileSize)}
+                          {isPdf ? "PDF" : "Photo"} &bull;{" "}
+                          {formatFileSize(slip.fileSize)}
                         </span>
                       </div>
 
@@ -322,12 +381,13 @@ export function EmployeeDetailClient({
                     </div>
 
                     <div className="flex items-center justify-end gap-2">
-                      <span className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-slate-900 px-4 text-sm font-semibold text-white transition group-hover:bg-slate-800">
+                      <span className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-[#0d0f12] px-4 text-sm font-semibold text-white transition group-hover:bg-slate-800">
                         <Eye className="h-4 w-4" />
                         <span>View Slip</span>
                       </span>
 
-                      {slip.canDelete ? (
+                      {/* Only Master Admin can delete slips */}
+                      {isMaster && slip.canDelete ? (
                         <button
                           type="button"
                           onClick={(e) => {
@@ -380,19 +440,46 @@ export function EmployeeDetailClient({
         onClose={() => setViewingSlip(null)}
       />
 
-      {/* Delete Confirmation Dialog */}
-      {confirmDeleteSlip ? (
+      {/* Master-Only Edit Staff Modal */}
+      {isMaster ? (
+        <EditEmployeeModal
+          open={editStaffOpen}
+          employee={{
+            id: employee.id,
+            name: employee.name,
+            empCode: employee.empCode,
+            outletName: employee.outlet.name,
+          }}
+          onClose={() => setEditStaffOpen(false)}
+          onUpdated={(updated) => {
+            setEmployee((prev) => ({
+              ...prev,
+              name: updated.name,
+              empCode: updated.empCode,
+            }));
+            setEditStaffOpen(false);
+            setToast({
+              id: Date.now(),
+              type: "success",
+              text: `Updated staff to ${updated.name} #${updated.empCode}.`,
+            });
+          }}
+        />
+      ) : null}
+
+      {/* Master-Only Delete Slip Confirmation */}
+      {isMaster && confirmDeleteSlip ? (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="delete-slip-title"
           onClick={() => {
-            if (!deletingId) setConfirmDeleteSlip(null);
+            if (!deletingSlipId) setConfirmDeleteSlip(null);
           }}
         >
           <div
-            className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl"
+            className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <h2 id="delete-slip-title" className="text-lg font-bold text-slate-900">
@@ -401,31 +488,84 @@ export function EmployeeDetailClient({
             <p className="mt-1.5 text-sm text-slate-600">
               This will permanently remove the{" "}
               <strong>{confirmDeleteSlip.type.toLowerCase()}</strong> slip from{" "}
-              <strong>{formatSlipDate(confirmDeleteSlip.slipDate)}</strong> and move
-              the file to Google Drive trash.
+              <strong>{formatSlipDate(confirmDeleteSlip.slipDate)}</strong> and
+              move the file to Google Drive trash.
             </p>
             <div className="mt-5 flex gap-2.5">
               <button
                 type="button"
                 onClick={() => setConfirmDeleteSlip(null)}
-                disabled={Boolean(deletingId)}
+                disabled={Boolean(deletingSlipId)}
                 className="min-h-11 flex-1 rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50"
               >
                 Cancel
               </button>
               <button
                 type="button"
-                onClick={handleConfirmDelete}
-                disabled={Boolean(deletingId)}
-                className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-red-600 px-4 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-60"
+                onClick={handleConfirmDeleteSlip}
+                disabled={Boolean(deletingSlipId)}
+                className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-red-600 px-4 text-sm font-bold text-white hover:bg-red-700 disabled:opacity-60"
               >
-                {deletingId ? (
+                {deletingSlipId ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" />
                     <span>Deleting...</span>
                   </>
                 ) : (
                   <span>Delete Slip</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Master-Only Delete Staff Confirmation */}
+      {isMaster && confirmDeleteStaff ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-staff-title"
+          onClick={() => {
+            if (!deletingStaff) setConfirmDeleteStaff(false);
+          }}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 id="delete-staff-title" className="text-lg font-bold text-slate-900">
+              Delete {employee.name} #{employee.empCode}?
+            </h2>
+            <p className="mt-1.5 text-sm text-slate-600">
+              This will permanently delete this staff member from{" "}
+              <strong>{employee.outlet.name}</strong> along with all{" "}
+              <strong>{counts.all}</strong> uploaded slip(s) and move their
+              Google Drive folder to trash.
+            </p>
+            <div className="mt-5 flex gap-2.5">
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteStaff(false)}
+                disabled={deletingStaff}
+                className="min-h-11 flex-1 rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeleteStaff}
+                disabled={deletingStaff}
+                className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-red-600 px-4 text-sm font-bold text-white hover:bg-red-700 disabled:opacity-60"
+              >
+                {deletingStaff ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Staff</span>
                 )}
               </button>
             </div>

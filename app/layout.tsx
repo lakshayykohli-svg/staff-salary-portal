@@ -8,16 +8,16 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: "Staff Salary & Advance Slip Portal",
+  title: "SRDC Staff Portal | Sita Ram Diwan Chand",
   description:
-    "Internal portal for managing staff salary and advance slips across Pitampura, Paschim Vihar, Gurugram, and Faridabad outlets.",
+    "SRDC internal portal for managing staff salary and advance slips across Pitampura, Paschim Vihar, Gurugram, and Faridabad outlets.",
 };
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   maximumScale: 5,
-  themeColor: "#0f172a",
+  themeColor: "#0d0f12",
 };
 
 export default function RootLayout({
@@ -27,7 +27,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className={inter.className}>
-      <body className="min-h-screen bg-slate-50 text-slate-900 antialiased">
+      <body className="min-h-screen bg-[#eef2f6] text-slate-900 antialiased">
         {children}
       </body>
     </html>

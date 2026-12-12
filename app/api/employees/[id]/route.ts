@@ -1,8 +1,16 @@
 import { NextResponse } from "next/server";
-import { canAccessOutlet, requireApiAuth } from "@/lib/auth";
+import { Prisma } from "@prisma/client";
+import {
+  canAccessOutlet,
+  requireApiAuth,
+  requireMasterApiAuth,
+} from "@/lib/auth";
+import {
+  buildEmployeeFolderName,
+  renameDriveFolder,
+  trashDriveFile,
+} from "@/lib/googleDrive";
 import { prisma } from "@/lib/prisma";
-
-const DELETE_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 export async function GET(
   request: Request,
@@ -64,9 +72,9 @@ export async function GET(
   let salaryCount = 0;
   let advanceCount = 0;
   const monthSet = new Set<string>();
-  const now = Date.now();
   const filterByType = typeParam === "SALARY" || typeParam === "ADVANCE";
   const filterByMonth = /^\d{4}-\d{2}$/.test(monthParam);
+  const canDeleteSlips = user.role === "MASTER";
 
   const filteredSlips = [];
   for (const slip of employee.slips) {
@@ -84,10 +92,7 @@ export async function GET(
       ...slip,
       slipDate: slipIso,
       createdAt: slip.createdAt.toISOString(),
-      canDelete:
-        user.role === "MASTER" ||
-        (slip.uploadedById === user.id &&
-          now - slip.createdAt.getTime() <= DELETE_WINDOW_MS),
+      canDelete: canDeleteSlips,
     });
   }
 
@@ -109,4 +114,176 @@ export async function GET(
     availableMonths: Array.from(monthSet),
     slips: filteredSlips,
   });
+}
+
+export async function PATCH(
+  request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  const [auth, { id }] = await Promise.all([
+    requireMasterApiAuth(),
+    context.params,
+  ]);
+  if (auth.errorResponse) {
+    return auth.errorResponse;
+  }
+
+  const body = (await request.json().catch(() => null)) as {
+    name?: unknown;
+    empCode?: unknown;
+  } | null;
+
+  if (!body || typeof body !== "object") {
+    return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
+  }
+
+  const existing = await prisma.employee.findUnique({
+    where: { id },
+    select: {
+      id: true,
+      name: true,
+      empCode: true,
+      outletId: true,
+      driveFolderId: true,
+      outlet: { select: { id: true, name: true } },
+    },
+  });
+
+  if (!existing) {
+    return NextResponse.json({ error: "Employee not found." }, { status: 404 });
+  }
+
+  const nextName =
+    body.name !== undefined ? String(body.name).trim() : existing.name;
+  const nextEmpCode =
+    body.empCode !== undefined ? String(body.empCode).trim() : existing.empCode;
+
+  if (!nextName || !nextEmpCode) {
+    return NextResponse.json(
+      { error: "Employee name and ID are required." },
+      { status: 400 }
+    );
+  }
+
+  if (nextName.length > 100 || nextEmpCode.length > 32) {
+    return NextResponse.json(
+      { error: "Employee name or ID is too long." },
+      { status: 400 }
+    );
+  }
+
+  if (nextEmpCode.toLowerCase() !== existing.empCode.toLowerCase()) {
+    const dup = await prisma.employee.findFirst({
+      where: {
+        outletId: existing.outletId,
+        empCode: { equals: nextEmpCode, mode: "insensitive" },
+        NOT: { id: existing.id },
+      },
+      select: { id: true },
+    });
+
+    if (dup) {
+      return NextResponse.json(
+        {
+          error: `Employee ID #${nextEmpCode} already exists in ${existing.outlet.name}.`,
+        },
+        { status: 409 }
+      );
+    }
+  }
+
+  try {
+    const updated = await prisma.employee.update({
+      where: { id },
+      data: {
+        name: nextName,
+        empCode: nextEmpCode,
+      },
+      select: {
+        id: true,
+        empCode: true,
+        name: true,
+        outletId: true,
+        isActive: true,
+        createdAt: true,
+        outlet: { select: { id: true, name: true } },
+      },
+    });
+
+    if (
+      existing.driveFolderId &&
+      (nextName !== existing.name || nextEmpCode !== existing.empCode)
+    ) {
+      await renameDriveFolder(
+        existing.driveFolderId,
+        buildEmployeeFolderName(nextEmpCode, nextName)
+      ).catch(() => {});
+    }
+
+    return NextResponse.json({ employee: updated });
+  } catch (error) {
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === "P2002"
+    ) {
+      return NextResponse.json(
+        {
+          error: `Employee ID #${nextEmpCode} already exists in ${existing.outlet.name}.`,
+        },
+        { status: 409 }
+      );
+    }
+    console.error("PATCH /api/employees/[id] error:", error);
+    return NextResponse.json(
+      { error: "Failed to update employee details." },
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE(
+  _request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  const [auth, { id }] = await Promise.all([
+    requireMasterApiAuth(),
+    context.params,
+  ]);
+  if (auth.errorResponse) {
+    return auth.errorResponse;
+  }
+
+  const employee = await prisma.employee.findUnique({
+    where: { id },
+    select: {
+      id: true,
+      driveFolderId: true,
+      slips: {
+        select: { driveFileId: true },
+      },
+    },
+  });
+
+  if (!employee) {
+    return NextResponse.json({ error: "Employee not found." }, { status: 404 });
+  }
+
+  try {
+    if (employee.driveFolderId) {
+      await trashDriveFile(employee.driveFolderId);
+    } else if (employee.slips.length > 0) {
+      await Promise.all(
+        employee.slips.map((s) => trashDriveFile(s.driveFileId))
+      );
+    }
+
+    await prisma.employee.delete({ where: { id } });
+    return NextResponse.json({ ok: true });
+  } catch (error) {
+    console.error("DELETE /api/employees/[id] error:", error);
+    return NextResponse.json(
+      { error: "Failed to delete staff member and Google Drive records." },
+      { status: 500 }
+    );
+  }
 }
