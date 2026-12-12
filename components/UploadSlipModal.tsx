@@ -1,14 +1,23 @@
 "use client";
 
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+} from "react";
 import {
   AlertCircle,
+  Calendar,
   CalendarCheck,
   Camera,
   CheckCircle2,
   FileText,
   Loader2,
   Lock,
+  RefreshCw,
   Upload,
   X,
 } from "lucide-react";
@@ -23,6 +32,7 @@ import {
 
 interface UploadSlipModalProps {
   open: boolean;
+  isMaster: boolean;
   initialType: SlipTypeValue;
   employeeId: string;
   employeeName: string;
@@ -42,6 +52,7 @@ const ALLOWED_TYPES = new Set([
 
 export function UploadSlipModal({
   open,
+  isMaster,
   initialType,
   employeeId,
   employeeName,
@@ -51,21 +62,45 @@ export function UploadSlipModal({
 }: UploadSlipModalProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const streamRef = useRef<MediaStream | null>(null);
 
   const [slipType, setSlipType] = useState<SlipTypeValue>(initialType);
-  const [liveDateDisplay, setLiveDateDisplay] = useState<string>("");
+  const [slipDate, setSlipDate] = useState<string>(getLiveIstDateString);
   const [note, setNote] = useState("");
   const [preparedFile, setPreparedFile] = useState<File | null>(null);
   const [originalSize, setOriginalSize] = useState<number | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [compressing, setCompressing] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [cameraStarting, setCameraStarting] = useState(false);
+  const [cameraFacing, setCameraFacing] = useState<"environment" | "user">(
+    "environment"
+  );
   const [error, setError] = useState("");
 
+  const stopCamera = useCallback(() => {
+    if (streamRef.current) {
+      for (const track of streamRef.current.getTracks()) {
+        track.stop();
+      }
+      streamRef.current = null;
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+    setCameraOpen(false);
+    setCameraStarting(false);
+  }, []);
+
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      stopCamera();
+      return;
+    }
     setSlipType(initialType);
-    setLiveDateDisplay(formatSlipDate(getLiveIstDateString()));
+    setSlipDate(getLiveIstDateString());
     setNote("");
     setPreparedFile(null);
     setOriginalSize(null);
@@ -75,27 +110,41 @@ export function UploadSlipModal({
     });
     setCompressing(false);
     setUploading(false);
+    setCameraFacing("environment");
     setError("");
-  }, [open, initialType]);
+  }, [open, initialType, stopCamera]);
 
   useEffect(() => {
     return () => {
+      stopCamera();
       if (previewUrl) {
         URL.revokeObjectURL(previewUrl);
       }
     };
-  }, [previewUrl]);
+  }, [previewUrl, stopCamera]);
 
   useEffect(() => {
     if (!open) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !uploading && !compressing) {
-        onClose();
+        if (cameraOpen) {
+          stopCamera();
+        } else {
+          onClose();
+        }
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [open, uploading, compressing, onClose]);
+  }, [open, uploading, compressing, cameraOpen, onClose, stopCamera]);
+
+  // Attach MediaStream once the <video> element mounts inside cameraOpen view.
+  useEffect(() => {
+    if (cameraOpen && videoRef.current && streamRef.current) {
+      videoRef.current.srcObject = streamRef.current;
+      void videoRef.current.play().catch(() => {});
+    }
+  }, [cameraOpen]);
 
   if (!open) return null;
 
@@ -128,7 +177,6 @@ export function UploadSlipModal({
       return;
     }
 
-    // Compress image quickly in browser (max 1280px, <= 250KB JPEG) for fast mobile uploads.
     setCompressing(true);
     try {
       const { default: imageCompression } = await import(
@@ -179,11 +227,105 @@ export function UploadSlipModal({
     void processSelectedFile(file);
   }
 
+  async function openRearCamera(preferredFacing: "environment" | "user" = "environment") {
+    setError("");
+    if (
+      typeof navigator === "undefined" ||
+      !navigator.mediaDevices ||
+      !navigator.mediaDevices.getUserMedia
+    ) {
+      // Fallback for non-HTTPS local IP or browsers without getUserMedia
+      cameraInputRef.current?.click();
+      return;
+    }
+
+    stopCamera();
+    setCameraStarting(true);
+
+    try {
+      let stream: MediaStream;
+      try {
+        // Force exact rear ('environment') camera first so Samsung/Android browsers don't open front camera.
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: {
+            facingMode: { exact: preferredFacing },
+            width: { ideal: 1920 },
+            height: { ideal: 1080 },
+          },
+        });
+      } catch {
+        // Fallback if device only has one camera or rejects 'exact'
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: {
+            facingMode: { ideal: preferredFacing },
+            width: { ideal: 1920 },
+            height: { ideal: 1080 },
+          },
+        });
+      }
+
+      streamRef.current = stream;
+      setCameraFacing(preferredFacing);
+      setCameraOpen(true);
+    } catch (err) {
+      const errName = (err as { name?: string })?.name;
+      if (errName === "NotAllowedError" || errName === "PermissionDeniedError") {
+        setError(
+          "Camera permission was blocked. Please allow camera access or use 'Choose Image or PDF'."
+        );
+      } else {
+        cameraInputRef.current?.click();
+      }
+    } finally {
+      setCameraStarting(false);
+    }
+  }
+
+  function handleCaptureFrame() {
+    const video = videoRef.current;
+    if (!video || !video.videoWidth || !video.videoHeight) {
+      setError("Camera is still initializing—please wait a moment.");
+      return;
+    }
+
+    const canvas = document.createElement("canvas");
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      setError("Could not capture camera image.");
+      return;
+    }
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+    canvas.toBlob(
+      (blob) => {
+        stopCamera();
+        if (!blob) {
+          setError("Could not capture camera image.");
+          return;
+        }
+        const photoFile = new File([blob], `slip_${Date.now()}.jpg`, {
+          type: "image/jpeg",
+        });
+        void processSelectedFile(photoFile);
+      },
+      "image/jpeg",
+      0.9
+    );
+  }
+
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (uploading || compressing) return;
 
     setError("");
+    if (isMaster && !slipDate) {
+      setError("Please select the slip date.");
+      return;
+    }
     if (!preparedFile) {
       setError("Please select or capture a slip image or PDF.");
       return;
@@ -194,6 +336,9 @@ export function UploadSlipModal({
       const formData = new FormData();
       formData.append("employeeId", employeeId);
       formData.append("type", slipType);
+      if (isMaster) {
+        formData.append("slipDate", slipDate);
+      }
       if (note.trim()) {
         formData.append("note", note.trim());
       }
@@ -224,7 +369,10 @@ export function UploadSlipModal({
       aria-modal="true"
       aria-labelledby="upload-slip-title"
       onClick={() => {
-        if (!uploading && !compressing) onClose();
+        if (!uploading && !compressing) {
+          stopCamera();
+          onClose();
+        }
       }}
     >
       <div
@@ -242,7 +390,10 @@ export function UploadSlipModal({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => {
+              stopCamera();
+              onClose();
+            }}
             disabled={uploading || compressing}
             aria-label="Close modal"
             className="flex h-10 w-10 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 hover:text-slate-900"
@@ -288,26 +439,48 @@ export function UploadSlipModal({
         ) : null}
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          {/* Read-Only Live Date (No Manual Date Selection) */}
-          <div className="flex min-h-12 items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
-            <div className="flex items-center gap-2.5">
-              <CalendarCheck className="h-5 w-5 text-[#E10600]" />
-              <div>
-                <p className="text-[11px] font-bold tracking-wide text-slate-500 uppercase">
-                  Live Date (Auto-Stamped)
-                </p>
-                <p className="text-sm font-bold text-slate-900">
-                  {liveDateDisplay}
-                </p>
+          {/* Date: Editable for Master Admin, locked to live date for regular outlet users */}
+          {isMaster ? (
+            <div>
+              <label
+                htmlFor="slip-date"
+                className="mb-1.5 block text-sm font-semibold text-slate-800"
+              >
+                Slip Date <span className="text-xs font-normal text-slate-500">(Master Admin can backdate)</span>
+              </label>
+              <div className="relative">
+                <Calendar className="pointer-events-none absolute top-1/2 left-3.5 h-5 w-5 -translate-y-1/2 text-[#E10600]" />
+                <input
+                  id="slip-date"
+                  type="date"
+                  value={slipDate}
+                  onChange={(e) => setSlipDate(e.target.value)}
+                  className="min-h-12 w-full rounded-xl border border-slate-300 bg-white pr-4 pl-11 text-base font-medium text-slate-900 focus:border-[#E10600] focus:ring-2 focus:ring-[#E10600]/15 focus:outline-none"
+                  required
+                />
               </div>
             </div>
-            <span className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 ring-1 ring-slate-200">
-              <Lock className="h-3 w-3 text-slate-500" />
-              Today Only
-            </span>
-          </div>
+          ) : (
+            <div className="flex min-h-12 items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
+              <div className="flex items-center gap-2.5">
+                <CalendarCheck className="h-5 w-5 text-[#E10600]" />
+                <div>
+                  <p className="text-[11px] font-bold tracking-wide text-slate-500 uppercase">
+                    Live Date (Auto-Stamped)
+                  </p>
+                  <p className="text-sm font-bold text-slate-900">
+                    {formatSlipDate(slipDate)}
+                  </p>
+                </div>
+              </div>
+              <span className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 ring-1 ring-slate-200">
+                <Lock className="h-3 w-3 text-slate-500" />
+                Today Only
+              </span>
+            </div>
+          )}
 
-          {/* File Upload Area */}
+          {/* File Upload & Live Rear Camera Area */}
           <div>
             <span className="mb-1.5 block text-sm font-semibold text-slate-800">
               Slip File (Photo, Image, or PDF)
@@ -329,7 +502,52 @@ export function UploadSlipModal({
               className="hidden"
             />
 
-            {!preparedFile && !compressing ? (
+            {cameraOpen ? (
+              <div className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-950 p-2.5 text-white">
+                <div className="relative overflow-hidden rounded-xl bg-black">
+                  <video
+                    ref={videoRef}
+                    playsInline
+                    muted
+                    autoPlay
+                    className="max-h-72 w-full object-contain"
+                  />
+                  <span className="absolute top-2 left-2 rounded-full bg-black/70 px-2.5 py-0.5 text-[11px] font-semibold text-white">
+                    {cameraFacing === "environment" ? "Back Camera" : "Front Camera"}
+                  </span>
+                </div>
+
+                <div className="mt-2.5 flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={stopCamera}
+                    className="min-h-11 rounded-xl border border-slate-700 bg-slate-800 px-3.5 text-xs font-semibold text-slate-200 hover:bg-slate-700"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void openRearCamera(
+                        cameraFacing === "environment" ? "user" : "environment"
+                      )
+                    }
+                    aria-label="Switch camera"
+                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700"
+                  >
+                    <RefreshCw className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCaptureFrame}
+                    className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-[#E10600] px-4 text-sm font-bold text-white shadow-sm hover:bg-[#c20500]"
+                  >
+                    <Camera className="h-4 w-4" />
+                    <span>Capture Photo</span>
+                  </button>
+                </div>
+              </div>
+            ) : !preparedFile && !compressing ? (
               <div className="space-y-2">
                 <button
                   type="button"
@@ -349,11 +567,21 @@ export function UploadSlipModal({
 
                 <button
                   type="button"
-                  onClick={() => cameraInputRef.current?.click()}
-                  className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-800 hover:bg-slate-50 active:bg-slate-100 sm:hidden"
+                  onClick={() => void openRearCamera("environment")}
+                  disabled={cameraStarting}
+                  className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-800 hover:bg-slate-50 active:bg-slate-100 disabled:opacity-60"
                 >
-                  <Camera className="h-4 w-4 text-[#E10600]" />
-                  <span>Take Photo with Camera</span>
+                  {cameraStarting ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin text-[#E10600]" />
+                      <span>Opening Back Camera...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Camera className="h-4 w-4 text-[#E10600]" />
+                      <span>Click Photo (Back Camera)</span>
+                    </>
+                  )}
                 </button>
               </div>
             ) : compressing ? (
@@ -401,14 +629,24 @@ export function UploadSlipModal({
                       )
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    disabled={uploading}
-                    className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
-                  >
-                    Change File
-                  </button>
+                  <div className="flex gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => void openRearCamera("environment")}
+                      disabled={uploading}
+                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                    >
+                      Retake
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      disabled={uploading}
+                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                    >
+                      Change File
+                    </button>
+                  </div>
                 </div>
               </div>
             ) : null}
@@ -441,7 +679,10 @@ export function UploadSlipModal({
           <div className="flex gap-2.5 pt-2">
             <button
               type="button"
-              onClick={onClose}
+              onClick={() => {
+                stopCamera();
+                onClose();
+              }}
               disabled={uploading || compressing}
               className="min-h-12 flex-1 rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50"
             >
@@ -449,7 +690,7 @@ export function UploadSlipModal({
             </button>
             <button
               type="submit"
-              disabled={uploading || compressing || !preparedFile}
+              disabled={uploading || compressing || !preparedFile || cameraOpen}
               className={`flex min-h-12 flex-[1.5] items-center justify-center gap-2 rounded-xl px-4 text-sm font-bold text-white shadow-sm transition disabled:cursor-not-allowed disabled:opacity-60 ${
                 isSalary
                   ? "bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800"

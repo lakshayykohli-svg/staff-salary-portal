@@ -24,6 +24,28 @@ function normalizeMimeType(rawType: string): string {
   return lower;
 }
 
+function parseSlipDate(rawDate: string): Date | null {
+  const trimmed = rawDate.trim();
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (!match) return null;
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const parsed = new Date(Date.UTC(year, month - 1, day, 0, 0, 0));
+
+  if (
+    Number.isNaN(parsed.getTime()) ||
+    parsed.getUTCFullYear() !== year ||
+    parsed.getUTCMonth() !== month - 1 ||
+    parsed.getUTCDate() !== day
+  ) {
+    return null;
+  }
+
+  return parsed;
+}
+
 export async function POST(request: Request) {
   const startedAt = performance.now();
   const [auth, formData] = await Promise.all([
@@ -40,6 +62,7 @@ export async function POST(request: Request) {
   try {
     const employeeId = String(formData.get("employeeId") ?? "").trim();
     const rawType = String(formData.get("type") ?? "").trim().toUpperCase();
+    const rawSlipDate = String(formData.get("slipDate") ?? "").trim();
     const rawNote = String(formData.get("note") ?? "").trim();
     const fileEntry = formData.get("file");
 
@@ -58,9 +81,21 @@ export async function POST(request: Request) {
     }
     const slipType: SlipType = rawType;
 
-    // Always stamp with the live server date (India Standard Time) — manual date selection is disabled.
+    // Master Admin can choose a slip date; common outlet users are strictly locked to today's live IST date.
     const liveDateStr = getLiveIstDateString();
-    const slipDate = new Date(`${liveDateStr}T00:00:00.000Z`);
+    let slipDate: Date;
+    if (user.role === "MASTER" && rawSlipDate) {
+      const parsed = parseSlipDate(rawSlipDate);
+      if (!parsed) {
+        return NextResponse.json(
+          { error: "Please select a valid slip date (YYYY-MM-DD)." },
+          { status: 400 }
+        );
+      }
+      slipDate = parsed;
+    } else {
+      slipDate = new Date(`${liveDateStr}T00:00:00.000Z`);
+    }
 
     if (!(fileEntry instanceof File) || fileEntry.size === 0) {
       return NextResponse.json(

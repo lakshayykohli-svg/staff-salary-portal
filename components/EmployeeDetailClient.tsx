@@ -435,6 +435,7 @@ export function EmployeeDetailClient({
       {uploadOpen ? (
         <UploadSlipModal
           open={uploadOpen}
+          isMaster={isMaster}
           initialType={uploadType}
           employeeId={employee.id}
           employeeName={employee.name}
