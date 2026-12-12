@@ -1,4 +1,5 @@
 import { requireMasterPageAuth } from "@/lib/auth";
+import { decryptPasswordForAdminView } from "@/lib/crypto";
 import { prisma } from "@/lib/prisma";
 import type { ManagedUserItem } from "@/lib/types";
 import { UsersClient } from "@/components/UsersClient";
@@ -18,6 +19,7 @@ export default async function UsersPage() {
         id: true,
         name: true,
         username: true,
+        encryptedPassword: true,
         role: true,
         isActive: true,
         createdAt: true,
@@ -38,6 +40,7 @@ export default async function UsersPage() {
     id: u.id,
     name: u.name,
     username: u.username,
+    viewablePassword: decryptPasswordForAdminView(u.encryptedPassword),
     role: u.role,
     isActive: u.isActive,
     createdAt: u.createdAt.toISOString(),

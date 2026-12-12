@@ -64,6 +64,7 @@ export function UploadSlipModal({
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const wasOpenRef = useRef(false);
 
   const [slipType, setSlipType] = useState<SlipTypeValue>(initialType);
   const [slipDate, setSlipDate] = useState<string>(getLiveIstDateString);
@@ -96,22 +97,26 @@ export function UploadSlipModal({
 
   useEffect(() => {
     if (!open) {
+      wasOpenRef.current = false;
       stopCamera();
       return;
     }
-    setSlipType(initialType);
-    setSlipDate(getLiveIstDateString());
-    setNote("");
-    setPreparedFile(null);
-    setOriginalSize(null);
-    setPreviewUrl((prev) => {
-      if (prev) URL.revokeObjectURL(prev);
-      return null;
-    });
-    setCompressing(false);
-    setUploading(false);
-    setCameraFacing("environment");
-    setError("");
+    if (!wasOpenRef.current) {
+      wasOpenRef.current = true;
+      setSlipType(initialType);
+      setSlipDate(getLiveIstDateString());
+      setNote("");
+      setPreparedFile(null);
+      setOriginalSize(null);
+      setPreviewUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return null;
+      });
+      setCompressing(false);
+      setUploading(false);
+      setCameraFacing("environment");
+      setError("");
+    }
   }, [open, initialType, stopCamera]);
 
   useEffect(() => {
@@ -148,12 +153,61 @@ export function UploadSlipModal({
 
   if (!open) return null;
 
+  async function compressViaCanvasFallback(rawFile: File): Promise<File> {
+    const imgUrl = URL.createObjectURL(rawFile);
+    try {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new window.Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error("Image decode failed"));
+        el.src = imgUrl;
+      });
+      const maxDim = 1280;
+      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+      const w = Math.max(1, Math.round(img.width * scale));
+      const h = Math.max(1, Math.round(img.height * scale));
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("Canvas context unavailable");
+      ctx.drawImage(img, 0, 0, w, h);
+
+      const blob = await new Promise<Blob>((resolve, reject) => {
+        canvas.toBlob(
+          (b) => (b ? resolve(b) : reject(new Error("Canvas encode failed"))),
+          "image/jpeg",
+          0.78
+        );
+      });
+      const baseName = rawFile.name.replace(/\.[^.]+$/, "") || "slip";
+      return new File([blob], `${baseName}.jpg`, { type: "image/jpeg" });
+    } finally {
+      URL.revokeObjectURL(imgUrl);
+    }
+  }
+
   async function processSelectedFile(rawFile: File) {
     setError("");
-    const normalizedType =
+    const extLower = rawFile.name.split(".").pop()?.toLowerCase() || "";
+    let normalizedType =
       rawFile.type.toLowerCase() === "image/jpg"
         ? "image/jpeg"
-        : rawFile.type.toLowerCase();
+        : rawFile.type.toLowerCase().trim();
+
+    if (!normalizedType || normalizedType === "application/octet-stream") {
+      if (extLower === "pdf") normalizedType = "application/pdf";
+      else if (extLower === "png") normalizedType = "image/png";
+      else if (extLower === "webp") normalizedType = "image/webp";
+      else if (
+        extLower === "jpg" ||
+        extLower === "jpeg" ||
+        extLower === "heic" ||
+        extLower === "heif"
+      ) {
+        normalizedType = "image/jpeg";
+      }
+    }
 
     const isImage = normalizedType.startsWith("image/");
     const isPdf = normalizedType === "application/pdf";
@@ -173,33 +227,38 @@ export function UploadSlipModal({
         return null;
       });
       setOriginalSize(rawFile.size);
-      setPreparedFile(rawFile);
+      setPreparedFile(new File([rawFile], rawFile.name || "slip.pdf", { type: "application/pdf" }));
       return;
     }
 
     setCompressing(true);
     try {
-      const { default: imageCompression } = await import(
-        "browser-image-compression"
-      );
       const targetMime =
         normalizedType === "image/webp" ? "image/webp" : "image/jpeg";
-      const compressedBlob = await imageCompression(rawFile, {
-        maxSizeMB: 0.25,
-        maxWidthOrHeight: 1280,
-        initialQuality: 0.8,
-        useWebWorker: true,
-        fileType: targetMime,
-      });
-
-      const finalMime = ALLOWED_TYPES.has(compressedBlob.type)
-        ? compressedBlob.type
-        : targetMime;
-      const baseName = rawFile.name.replace(/\.[^.]+$/, "") || "slip";
-      const ext = finalMime === "image/webp" ? "webp" : "jpg";
-      const safeFile = new File([compressedBlob], `${baseName}.${ext}`, {
-        type: finalMime,
-      });
+      let safeFile: File;
+      try {
+        const { default: imageCompression } = await import(
+          "browser-image-compression"
+        );
+        // Disable web worker to prevent Samsung Internet / Android WebView worker errors or page reloads.
+        const compressedBlob = await imageCompression(rawFile, {
+          maxSizeMB: 0.25,
+          maxWidthOrHeight: 1280,
+          initialQuality: 0.8,
+          useWebWorker: false,
+          fileType: targetMime,
+        });
+        const finalMime = ALLOWED_TYPES.has(compressedBlob.type)
+          ? compressedBlob.type
+          : targetMime;
+        const baseName = rawFile.name.replace(/\.[^.]+$/, "") || "slip";
+        const ext = finalMime === "image/webp" ? "webp" : "jpg";
+        safeFile = new File([compressedBlob], `${baseName}.${ext}`, {
+          type: finalMime,
+        });
+      } catch {
+        safeFile = await compressViaCanvasFallback(rawFile);
+      }
 
       if (safeFile.size > MAX_UPLOAD_BYTES) {
         setError("Compressed image still exceeds 4MB. Please try another photo.");
@@ -438,7 +497,7 @@ export function UploadSlipModal({
           </div>
         ) : null}
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} noValidate className="space-y-4">
           {/* Date: Editable for Master Admin, locked to live date for regular outlet users */}
           {isMaster ? (
             <div>

@@ -51,6 +51,7 @@ export interface ManagedUserItem {
   id: string;
   name: string;
   username: string;
+  viewablePassword: string | null;
   role: UserRole;
   isActive: boolean;
   createdAt: string;

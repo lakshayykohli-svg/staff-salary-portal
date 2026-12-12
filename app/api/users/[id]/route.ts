@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { requireMasterApiAuth } from "@/lib/auth";
+import {
+  decryptPasswordForAdminView,
+  encryptPasswordForAdminView,
+} from "@/lib/crypto";
 import { prisma } from "@/lib/prisma";
 
 export async function PATCH(
@@ -17,7 +21,7 @@ export async function PATCH(
 
   const target = await prisma.user.findUnique({
     where: { id },
-    select: { id: true, role: true },
+    select: { id: true, username: true, role: true },
   });
 
   if (!target) {
@@ -26,6 +30,7 @@ export async function PATCH(
 
   const body = (await request.json().catch(() => null)) as {
     name?: unknown;
+    username?: unknown;
     outletIds?: unknown;
     isActive?: unknown;
     password?: unknown;
@@ -37,21 +42,62 @@ export async function PATCH(
 
   const updateData: {
     name?: string;
+    username?: string;
     isActive?: boolean;
     passwordHash?: string;
+    encryptedPassword?: string;
   } = {};
+
+  if (body.username !== undefined) {
+    const nextUsername =
+      typeof body.username === "string"
+        ? body.username.trim().toLowerCase()
+        : "";
+    if (!/^[a-z0-9._-]{3,32}$/.test(nextUsername)) {
+      return NextResponse.json(
+        {
+          error:
+            "Username must be 3-32 characters and use only lowercase letters, numbers, dots, underscores, or hyphens.",
+        },
+        { status: 400 }
+      );
+    }
+
+    if (nextUsername !== target.username) {
+      const existingUsername = await prisma.user.findUnique({
+        where: { username: nextUsername },
+        select: { id: true },
+      });
+      if (existingUsername && existingUsername.id !== id) {
+        return NextResponse.json(
+          { error: `Username '${nextUsername}' is already taken.` },
+          { status: 409 }
+        );
+      }
+      updateData.username = nextUsername;
+      if (body.name === undefined) {
+        updateData.name = nextUsername;
+      }
+    }
+  }
 
   if (body.name !== undefined) {
     const trimmedName = typeof body.name === "string" ? body.name.trim() : "";
     if (!trimmedName) {
-      return NextResponse.json({ error: "Name cannot be empty." }, { status: 400 });
+      return NextResponse.json(
+        { error: "Name cannot be empty." },
+        { status: 400 }
+      );
     }
     updateData.name = trimmedName;
   }
 
   if (body.isActive !== undefined) {
     if (typeof body.isActive !== "boolean") {
-      return NextResponse.json({ error: "isActive must be a boolean." }, { status: 400 });
+      return NextResponse.json(
+        { error: "isActive must be a boolean." },
+        { status: 400 }
+      );
     }
     if (target.id === currentUser.id && body.isActive === false) {
       return NextResponse.json(
@@ -76,6 +122,7 @@ export async function PATCH(
       );
     }
     updateData.passwordHash = await bcrypt.hash(body.password, 10);
+    updateData.encryptedPassword = encryptPasswordForAdminView(body.password);
   }
 
   let validatedOutletIds: string[] | null = null;
@@ -88,7 +135,9 @@ export async function PATCH(
     }
     const deduped = Array.from(
       new Set(
-        body.outletIds.filter((oid): oid is string => typeof oid === "string" && oid.trim().length > 0)
+        body.outletIds.filter(
+          (oid): oid is string => typeof oid === "string" && oid.trim().length > 0
+        )
       )
     );
     if (deduped.length === 0) {
@@ -126,6 +175,7 @@ export async function PATCH(
         id: true,
         name: true,
         username: true,
+        encryptedPassword: true,
         role: true,
         isActive: true,
         createdAt: true,
@@ -146,6 +196,7 @@ export async function PATCH(
       id: updated.id,
       name: updated.name,
       username: updated.username,
+      viewablePassword: decryptPasswordForAdminView(updated.encryptedPassword),
       role: updated.role,
       isActive: updated.isActive,
       createdAt: updated.createdAt.toISOString(),

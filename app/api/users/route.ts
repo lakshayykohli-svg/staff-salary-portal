@@ -2,6 +2,10 @@ import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { Role } from "@prisma/client";
 import { requireMasterApiAuth } from "@/lib/auth";
+import {
+  decryptPasswordForAdminView,
+  encryptPasswordForAdminView,
+} from "@/lib/crypto";
 import { prisma } from "@/lib/prisma";
 
 export async function GET() {
@@ -15,6 +19,7 @@ export async function GET() {
       id: true,
       name: true,
       username: true,
+      encryptedPassword: true,
       role: true,
       isActive: true,
       createdAt: true,
@@ -38,6 +43,7 @@ export async function GET() {
     id: u.id,
     name: u.name,
     username: u.username,
+    viewablePassword: decryptPasswordForAdminView(u.encryptedPassword),
     role: u.role,
     isActive: u.isActive,
     createdAt: u.createdAt.toISOString(),
@@ -62,21 +68,26 @@ export async function POST(request: Request) {
     outletIds?: unknown;
   } | null;
 
-  const name = typeof body?.name === "string" ? body.name.trim() : "";
   const username =
     typeof body?.username === "string" ? body.username.trim().toLowerCase() : "";
+  const name =
+    typeof body?.name === "string" && body.name.trim()
+      ? body.name.trim()
+      : username;
   const password = typeof body?.password === "string" ? body.password : "";
   const outletIds = Array.isArray(body?.outletIds)
     ? Array.from(
         new Set(
-          body.outletIds.filter((id): id is string => typeof id === "string" && id.trim().length > 0)
+          body.outletIds.filter(
+            (id): id is string => typeof id === "string" && id.trim().length > 0
+          )
         )
       )
     : [];
 
-  if (!name || !username || !password) {
+  if (!username || !password) {
     return NextResponse.json(
-      { error: "Full name, username, and password are required." },
+      { error: "Username and password are required." },
       { status: 400 }
     );
   }
@@ -128,12 +139,14 @@ export async function POST(request: Request) {
   }
 
   const passwordHash = await bcrypt.hash(password, 10);
+  const encryptedPassword = encryptPasswordForAdminView(password);
 
   const created = await prisma.user.create({
     data: {
       name,
       username,
       passwordHash,
+      encryptedPassword,
       role: Role.OUTLET_USER,
       isActive: true,
       outlets: {
@@ -164,6 +177,7 @@ export async function POST(request: Request) {
         id: created.id,
         name: created.name,
         username: created.username,
+        viewablePassword: password,
         role: created.role,
         isActive: created.isActive,
         createdAt: created.createdAt.toISOString(),

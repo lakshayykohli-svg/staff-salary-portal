@@ -34,11 +34,12 @@ model Outlet {
 }
 
 model User {
-  id            String       @id @default(cuid())
-  name          String
-  username      String       @unique
-  passwordHash  String
-  role          Role         @default(OUTLET_USER)
+  id                String       @id @default(cuid())
+  name              String
+  username          String       @unique
+  passwordHash      String
+  encryptedPassword String?
+  role              Role         @default(OUTLET_USER)
   isActive      Boolean      @default(true)
   createdAt     DateTime     @default(now())
   updatedAt     DateTime     @updatedAt

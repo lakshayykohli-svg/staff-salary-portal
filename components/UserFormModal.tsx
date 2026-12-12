@@ -29,7 +29,6 @@ export function UserFormModal({
   onClose,
   onSaved,
 }: UserFormModalProps) {
-  const [name, setName] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -44,14 +43,13 @@ export function UserFormModal({
     if (!open) return;
     setError("");
     setShowPassword(false);
-    setPassword("");
     if (editingUser) {
-      setName(editingUser.name);
       setUsername(editingUser.username);
+      setPassword(editingUser.viewablePassword ?? "");
       setSelectedOutletIds(editingUser.outlets.map((o) => o.id));
     } else {
-      setName("");
       setUsername("");
+      setPassword("");
       setSelectedOutletIds([]);
     }
   }, [open, editingUser]);
@@ -82,15 +80,9 @@ export function UserFormModal({
     if (submitting) return;
 
     setError("");
-    const trimmedName = name.trim();
     const trimmedUsername = username.trim().toLowerCase();
 
-    if (!trimmedName) {
-      setError("Full name is required.");
-      return;
-    }
-
-    if (!isEditing && !trimmedUsername) {
+    if (!trimmedUsername) {
       setError("Username is required.");
       return;
     }
@@ -101,7 +93,7 @@ export function UserFormModal({
     }
 
     if (isEditing && password && password.length < 6) {
-      setError("New password must be at least 6 characters.");
+      setError("Password must be at least 6 characters.");
       return;
     }
 
@@ -113,15 +105,18 @@ export function UserFormModal({
     setSubmitting(true);
     try {
       if (isEditing && editingUser) {
+        const passwordChanged =
+          password && password !== (editingUser.viewablePassword ?? "");
         const data = await apiFetch<{ user: ManagedUserItem }>(
           `/api/users/${editingUser.id}`,
           {
             method: "PATCH",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-              name: trimmedName,
+              username: trimmedUsername,
+              name: trimmedUsername,
               ...(isMasterTarget ? {} : { outletIds: selectedOutletIds }),
-              ...(password ? { password } : {}),
+              ...(passwordChanged ? { password } : {}),
             }),
           }
         );
@@ -131,8 +126,8 @@ export function UserFormModal({
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            name: trimmedName,
             username: trimmedUsername,
+            name: trimmedUsername,
             password,
             outletIds: selectedOutletIds,
           }),
@@ -151,7 +146,7 @@ export function UserFormModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/55 p-0 backdrop-blur-[1px] sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 p-0 backdrop-blur-[1px] sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="user-form-title"
@@ -174,12 +169,12 @@ export function UserFormModal({
             </span>
             <div>
               <h2 id="user-form-title" className="text-lg font-bold text-slate-900">
-                {isEditing ? "Edit User & Permissions" : "Create New User"}
+                {isEditing ? "Edit User & Credentials" : "Create New User"}
               </h2>
               <p className="text-xs text-slate-500">
                 {isEditing
-                  ? `@${editingUser?.username}`
-                  : "Assign outlet-isolated access"}
+                  ? "Update username, password, or outlet access"
+                  : "Set login username, password, and outlet access"}
               </p>
             </div>
           </div>
@@ -208,51 +203,35 @@ export function UserFormModal({
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label
-              htmlFor="user-fullname"
+              htmlFor="user-username"
               className="mb-1.5 block text-sm font-semibold text-slate-800"
             >
-              Full Name
+              Username
             </label>
             <input
-              id="user-fullname"
+              id="user-username"
               type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="e.g. Pitampura Manager"
-              className="min-h-12 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-base text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:ring-2 focus:ring-slate-900/15 focus:outline-none"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              value={username}
+              onChange={(e) => setUsername(e.target.value.toLowerCase())}
+              placeholder="e.g. pitampura_mgr"
+              className="min-h-12 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-base text-slate-900 placeholder:text-slate-400 focus:border-[#E10600] focus:ring-2 focus:ring-[#E10600]/15 focus:outline-none"
               required
             />
           </div>
-
-          {!isEditing ? (
-            <div>
-              <label
-                htmlFor="user-username"
-                className="mb-1.5 block text-sm font-semibold text-slate-800"
-              >
-                Username
-              </label>
-              <input
-                id="user-username"
-                type="text"
-                autoCapitalize="none"
-                autoCorrect="off"
-                spellCheck={false}
-                value={username}
-                onChange={(e) => setUsername(e.target.value.toLowerCase())}
-                placeholder="e.g. pitampura_mgr"
-                className="min-h-12 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-base text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:ring-2 focus:ring-slate-900/15 focus:outline-none"
-                required
-              />
-            </div>
-          ) : null}
 
           <div>
             <label
               htmlFor="user-password"
               className="mb-1.5 block text-sm font-semibold text-slate-800"
             >
-              {isEditing ? "Reset Password (Optional)" : "Password"}
+              {isEditing
+                ? editingUser?.viewablePassword
+                  ? "Password"
+                  : "Set / Reset Password (Optional)"
+                : "Password"}
             </label>
             <div className="relative">
               <input
@@ -262,11 +241,11 @@ export function UserFormModal({
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder={
-                  isEditing
+                  isEditing && !editingUser?.viewablePassword
                     ? "Leave blank to keep current password"
                     : "Minimum 6 characters"
                 }
-                className="min-h-12 w-full rounded-xl border border-slate-300 bg-white pr-12 pl-3.5 text-base text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:ring-2 focus:ring-slate-900/15 focus:outline-none"
+                className="min-h-12 w-full rounded-xl border border-slate-300 bg-white pr-12 pl-3.5 text-base text-slate-900 placeholder:text-slate-400 focus:border-[#E10600] focus:ring-2 focus:ring-[#E10600]/15 focus:outline-none"
                 required={!isEditing}
               />
               <button

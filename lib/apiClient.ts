@@ -24,7 +24,12 @@ export async function apiFetch<T>(
 
   const contentType = response.headers.get("content-type") || "";
   const isJson = contentType.includes("application/json");
-  const payload = isJson ? ((await response.json().catch(() => null)) as Record<string, unknown> | null) : null;
+  const payload = isJson
+    ? ((await response.json().catch(() => null)) as Record<
+        string,
+        unknown
+      > | null)
+    : null;
 
   if (response.status === 401) {
     const code = typeof payload?.code === "string" ? payload.code : undefined;
@@ -35,6 +40,13 @@ export async function apiFetch<T>(
       typeof payload?.error === "string" ? payload.error : "Unauthorized",
       401,
       code
+    );
+  }
+
+  if (response.status === 413) {
+    throw new ApiError(
+      "File is too large for upload (max 4MB). Please choose a smaller file.",
+      413
     );
   }
 
