@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import dynamic from "next/dynamic";
 import {
   Edit3,
   Loader2,
@@ -16,7 +17,11 @@ import { apiFetch, ApiError } from "@/lib/apiClient";
 import type { ManagedUserItem, OutletItem, PortalUser } from "@/lib/types";
 import { PortalShell } from "@/components/PortalShell";
 import { Toast, type ToastMessage } from "@/components/Toast";
-import { UserFormModal } from "@/components/UserFormModal";
+
+const UserFormModal = dynamic(
+  () => import("@/components/UserFormModal").then((m) => m.UserFormModal),
+  { ssr: false }
+);
 
 interface UsersClientProps {
   currentUser: PortalUser;
@@ -264,27 +269,29 @@ export function UsersClient({
         </div>
       </div>
 
-      <UserFormModal
-        open={formOpen}
-        editingUser={editingUser}
-        outlets={outlets}
-        onClose={() => setFormOpen(false)}
-        onSaved={(saved, isNew) => {
-          setFormOpen(false);
-          setUsers((prev) =>
-            isNew
-              ? [saved, ...prev]
-              : prev.map((u) => (u.id === saved.id ? saved : u))
-          );
-          setToast({
-            id: Date.now(),
-            type: "success",
-            text: isNew
-              ? `Created user '${saved.username}'.`
-              : `Updated '${saved.name}'.`,
-          });
-        }}
-      />
+      {formOpen ? (
+        <UserFormModal
+          open={formOpen}
+          editingUser={editingUser}
+          outlets={outlets}
+          onClose={() => setFormOpen(false)}
+          onSaved={(saved, isNew) => {
+            setFormOpen(false);
+            setUsers((prev) =>
+              isNew
+                ? [saved, ...prev]
+                : prev.map((u) => (u.id === saved.id ? saved : u))
+            );
+            setToast({
+              id: Date.now(),
+              type: "success",
+              text: isNew
+                ? `Created user '${saved.username}'.`
+                : `Updated '${saved.name}'.`,
+            });
+          }}
+        />
+      ) : null}
 
       {/* Revoke / Restore Confirmation Dialog */}
       {confirmToggleUser ? (

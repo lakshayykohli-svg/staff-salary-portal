@@ -1,10 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  Clock,
   LogOut,
   MapPin,
   ShieldCheck,
@@ -13,6 +12,7 @@ import {
   UserCog,
 } from "lucide-react";
 import type { PortalUser } from "@/lib/types";
+import { LiveClock } from "@/components/LiveClock";
 
 interface PortalShellProps {
   user: PortalUser;
@@ -21,22 +21,6 @@ interface PortalShellProps {
   pageTitle?: string;
   onAddStaffClick?: () => void;
   children: React.ReactNode;
-}
-
-function formatIstClock(date: Date): string {
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Asia/Kolkata",
-    day: "2-digit",
-    month: "2-digit",
-    year: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: false,
-  }).formatToParts(date);
-
-  const map = new Map(parts.map((p) => [p.type, p.value]));
-  return `${map.get("day")}-${map.get("month")}-${map.get("year")} ${map.get("hour")}:${map.get("minute")}:${map.get("second")}`;
 }
 
 export function PortalShell({
@@ -49,15 +33,6 @@ export function PortalShell({
 }: PortalShellProps) {
   const router = useRouter();
   const [loggingOut, setLoggingOut] = useState(false);
-  const [clockText, setClockText] = useState<string>("");
-
-  useEffect(() => {
-    setClockText(formatIstClock(new Date()));
-    const timer = setInterval(() => {
-      setClockText(formatIstClock(new Date()));
-    }, 1000);
-    return () => clearInterval(timer);
-  }, []);
 
   const outletBadgeText =
     activeOutletLabel ||
@@ -110,14 +85,7 @@ export function PortalShell({
               </div>
             </Link>
 
-            {/* Live IST Date & Time Pill */}
-            <div
-              suppressHydrationWarning
-              className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/10 px-2.5 py-1 text-xs font-semibold tabular-nums text-slate-100"
-            >
-              <Clock className="h-3.5 w-3.5 text-[#ff4d47]" />
-              <span>{clockText || "--"}</span>
-            </div>
+            <LiveClock />
 
             <span className="hidden max-w-[160px] items-center gap-1 truncate rounded-full border border-white/15 bg-white/10 px-2.5 py-1 text-xs font-semibold text-slate-200 md:inline-flex">
               <MapPin className="h-3.5 w-3.5 shrink-0 text-emerald-400" />

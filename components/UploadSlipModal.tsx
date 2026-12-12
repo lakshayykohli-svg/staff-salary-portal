@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
-import imageCompression from "browser-image-compression";
 import {
   AlertCircle,
   CalendarCheck,
@@ -132,6 +131,9 @@ export function UploadSlipModal({
     // Compress image quickly in browser (max 1280px, <= 250KB JPEG) for fast mobile uploads.
     setCompressing(true);
     try {
+      const { default: imageCompression } = await import(
+        "browser-image-compression"
+      );
       const targetMime =
         normalizedType === "image/webp" ? "image/webp" : "image/jpeg";
       const compressedBlob = await imageCompression(rawFile, {

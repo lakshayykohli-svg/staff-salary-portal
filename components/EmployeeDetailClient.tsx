@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -28,9 +29,22 @@ import {
 } from "@/lib/types";
 import { PortalShell } from "@/components/PortalShell";
 import { Toast, type ToastMessage } from "@/components/Toast";
-import { UploadSlipModal } from "@/components/UploadSlipModal";
-import { SlipViewerModal } from "@/components/SlipViewerModal";
-import { EditEmployeeModal } from "@/components/EditEmployeeModal";
+
+const UploadSlipModal = dynamic(
+  () => import("@/components/UploadSlipModal").then((m) => m.UploadSlipModal),
+  { ssr: false }
+);
+
+const SlipViewerModal = dynamic(
+  () => import("@/components/SlipViewerModal").then((m) => m.SlipViewerModal),
+  { ssr: false }
+);
+
+const EditEmployeeModal = dynamic(
+  () =>
+    import("@/components/EditEmployeeModal").then((m) => m.EditEmployeeModal),
+  { ssr: false }
+);
 
 interface EmployeeProfile {
   id: string;
@@ -112,6 +126,14 @@ export function EmployeeDetailClient({
   function openUpload(type: SlipTypeValue) {
     setUploadType(type);
     setUploadOpen(true);
+  }
+
+  function preloadImageSlip(slip: SlipItem) {
+    if (!slip.mimeType.startsWith("image/") || typeof window === "undefined") {
+      return;
+    }
+    const img = new window.Image();
+    img.src = `/api/slips/${slip.id}/file`;
   }
 
   async function handleConfirmDeleteSlip() {
@@ -205,7 +227,7 @@ export function EmployeeDetailClient({
               </div>
             </div>
 
-            {/* Master-Only Edit & Delete Staff Buttons */}
+            {/* Master-Only Edit & Delete Staff Buttons (exclusively inside /employees/[id]) */}
             {isMaster ? (
               <div className="flex items-center gap-2">
                 <button
@@ -334,6 +356,8 @@ export function EmployeeDetailClient({
                     key={slip.id}
                     role="button"
                     tabIndex={0}
+                    onMouseEnter={() => preloadImageSlip(slip)}
+                    onTouchStart={() => preloadImageSlip(slip)}
                     onClick={() => setViewingSlip(slip)}
                     onKeyDown={(e) => {
                       if (e.key === "Enter" || e.key === " ") {
@@ -341,7 +365,7 @@ export function EmployeeDetailClient({
                         setViewingSlip(slip);
                       }
                     }}
-                    className="group flex cursor-pointer flex-col gap-3 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs transition hover:border-slate-300 hover:shadow-sm active:bg-slate-50 sm:flex-row sm:items-center sm:justify-between"
+                    className="group flex cursor-pointer flex-col gap-3 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs transition [content-visibility:auto] [contain-intrinsic-size:88px] hover:border-slate-300 hover:shadow-sm active:bg-slate-50 sm:flex-row sm:items-center sm:justify-between"
                   >
                     <div className="min-w-0 flex-1 space-y-1.5">
                       <div className="flex flex-wrap items-center gap-2">
@@ -386,7 +410,6 @@ export function EmployeeDetailClient({
                         <span>View Slip</span>
                       </span>
 
-                      {/* Only Master Admin can delete slips */}
                       {isMaster && slip.canDelete ? (
                         <button
                           type="button"
@@ -409,39 +432,42 @@ export function EmployeeDetailClient({
         </section>
       </div>
 
-      <UploadSlipModal
-        open={uploadOpen}
-        initialType={uploadType}
-        employeeId={employee.id}
-        employeeName={employee.name}
-        empCode={employee.empCode}
-        onClose={() => setUploadOpen(false)}
-        onUploaded={(newSlip) => {
-          setUploadOpen(false);
-          setAllSlips((prev) =>
-            [newSlip, ...prev].sort(
-              (a, b) =>
-                b.slipDate.localeCompare(a.slipDate) ||
-                b.createdAt.localeCompare(a.createdAt)
-            )
-          );
-          setToast({
-            id: Date.now(),
-            type: "success",
-            text: `${newSlip.type === "SALARY" ? "Salary" : "Advance"} slip uploaded to Google Drive.`,
-          });
-        }}
-      />
+      {uploadOpen ? (
+        <UploadSlipModal
+          open={uploadOpen}
+          initialType={uploadType}
+          employeeId={employee.id}
+          employeeName={employee.name}
+          empCode={employee.empCode}
+          onClose={() => setUploadOpen(false)}
+          onUploaded={(newSlip) => {
+            setUploadOpen(false);
+            setAllSlips((prev) =>
+              [newSlip, ...prev].sort(
+                (a, b) =>
+                  b.slipDate.localeCompare(a.slipDate) ||
+                  b.createdAt.localeCompare(a.createdAt)
+              )
+            );
+            setToast({
+              id: Date.now(),
+              type: "success",
+              text: `${newSlip.type === "SALARY" ? "Salary" : "Advance"} slip uploaded to Google Drive.`,
+            });
+          }}
+        />
+      ) : null}
 
-      <SlipViewerModal
-        slip={viewingSlip}
-        employeeName={employee.name}
-        empCode={employee.empCode}
-        onClose={() => setViewingSlip(null)}
-      />
+      {viewingSlip ? (
+        <SlipViewerModal
+          slip={viewingSlip}
+          employeeName={employee.name}
+          empCode={employee.empCode}
+          onClose={() => setViewingSlip(null)}
+        />
+      ) : null}
 
-      {/* Master-Only Edit Staff Modal */}
-      {isMaster ? (
+      {isMaster && editStaffOpen ? (
         <EditEmployeeModal
           open={editStaffOpen}
           employee={{
