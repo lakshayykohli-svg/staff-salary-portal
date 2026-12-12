@@ -1,0 +1,96 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  MASTER
+  OUTLET_USER
+}
+
+enum SlipType {
+  SALARY
+  ADVANCE
+}
+
+model PortalConfig {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+}
+
+model Outlet {
+  id            String       @id @default(cuid())
+  name          String       @unique
+  driveFolderId String?
+  createdAt     DateTime     @default(now())
+  users         UserOutlet[]
+  employees     Employee[]
+  slips         Slip[]
+}
+
+model User {
+  id            String       @id @default(cuid())
+  name          String
+  username      String       @unique
+  passwordHash  String
+  role          Role         @default(OUTLET_USER)
+  isActive      Boolean      @default(true)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  outlets       UserOutlet[]
+  uploadedSlips Slip[]
+}
+
+model UserOutlet {
+  userId   String
+  outletId String
+  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  outlet   Outlet @relation(fields: [outletId], references: [id], onDelete: Cascade)
+
+  @@id([userId, outletId])
+  @@index([outletId])
+}
+
+model Employee {
+  id              String   @id @default(cuid())
+  empCode         String
+  name            String
+  outletId        String
+  outlet          Outlet   @relation(fields: [outletId], references: [id])
+  driveFolderId   String?
+  salaryFolderId  String?
+  advanceFolderId String?
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  slips           Slip[]
+
+  @@unique([outletId, empCode])
+  @@index([outletId, name])
+  @@index([outletId, empCode])
+}
+
+model Slip {
+  id           String   @id @default(cuid())
+  employeeId   String
+  employee     Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  outletId     String
+  outlet       Outlet   @relation(fields: [outletId], references: [id])
+  type         SlipType
+  slipDate     DateTime
+  note         String?
+  driveFileId  String
+  fileName     String
+  mimeType     String
+  fileSize     Int
+  uploadedById String
+  uploadedBy   User     @relation(fields: [uploadedById], references: [id])
+  createdAt    DateTime @default(now())
+
+  @@index([employeeId, slipDate(sort: Desc)])
+  @@index([outletId, type, slipDate(sort: Desc)])
+}
