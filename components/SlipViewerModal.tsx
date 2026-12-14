@@ -50,7 +50,16 @@ export function SlipViewerModal({
   const isPdf = slip.mimeType === "application/pdf";
   const fileUrl = `/api/slips/${slip.id}/file`;
   const downloadUrl = `/api/slips/${slip.id}/file?download=1`;
-  const isSalary = slip.type === "SALARY";
+  const badgeLabel =
+    slip.type === "SALARY"
+      ? "Salary"
+      : slip.type === "ADVANCE"
+        ? "Advance"
+        : "Slip";
+  const badgeClasses =
+    slip.type === "ADVANCE"
+      ? "bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40"
+      : "bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40";
 
   return (
     <div
@@ -67,13 +76,9 @@ export function SlipViewerModal({
               {employeeName} #{empCode}
             </span>
             <span
-              className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
-                isSalary
-                  ? "bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40"
-                  : "bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40"
-              }`}
+              className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${badgeClasses}`}
             >
-              {isSalary ? "Salary" : "Advance"}
+              {badgeLabel}
             </span>
             <span className="text-xs font-medium text-slate-300 sm:text-sm">
               {formatSlipDate(slip.slipDate)}

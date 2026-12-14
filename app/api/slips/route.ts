@@ -61,7 +61,7 @@ export async function POST(request: Request) {
 
   try {
     const employeeId = String(formData.get("employeeId") ?? "").trim();
-    const rawType = String(formData.get("type") ?? "").trim().toUpperCase();
+    const rawType = String(formData.get("type") ?? "SLIP").trim().toUpperCase();
     const rawSlipDate = String(formData.get("slipDate") ?? "").trim();
     const rawNote = String(formData.get("note") ?? "").trim();
     const fileEntry = formData.get("file");
@@ -73,13 +73,12 @@ export async function POST(request: Request) {
       );
     }
 
-    if (rawType !== "SALARY" && rawType !== "ADVANCE") {
-      return NextResponse.json(
-        { error: "Slip type must be SALARY or ADVANCE." },
-        { status: 400 }
-      );
-    }
-    const slipType: SlipType = rawType;
+    const slipType: SlipType =
+      rawType === "SALARY"
+        ? "SALARY"
+        : rawType === "ADVANCE"
+          ? "ADVANCE"
+          : "SLIP";
 
     // Master Admin can choose a slip date; common outlet users are strictly locked to today's live IST date.
     const liveDateStr = getLiveIstDateString();

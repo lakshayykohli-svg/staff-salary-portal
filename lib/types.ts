@@ -1,5 +1,5 @@
 export type UserRole = "MASTER" | "OUTLET_USER";
-export type SlipTypeValue = "SALARY" | "ADVANCE";
+export type SlipTypeValue = "SALARY" | "ADVANCE" | "SLIP";
 
 export interface OutletItem {
   id: string;

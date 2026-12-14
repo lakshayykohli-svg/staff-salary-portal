@@ -34,6 +34,9 @@ export function PortalShell({
   const router = useRouter();
   const [loggingOut, setLoggingOut] = useState(false);
 
+  const displayName = user.name?.trim() || user.username;
+  const firstWord = displayName.split(/\s+/)[0] || user.username;
+
   const outletBadgeText =
     activeOutletLabel ||
     (user.role === "MASTER"
@@ -99,9 +102,11 @@ export function PortalShell({
                 <ShieldCheck className="h-4 w-4 text-emerald-400" />
               ) : null}
               <div className="text-right leading-tight">
-                <p className="text-xs font-semibold text-white">{user.name}</p>
-                <p className="text-[11px] text-slate-400">
-                  {user.role === "MASTER" ? "Master Admin" : `@${user.username}`}
+                <p className="text-xs font-bold text-white">
+                  Hi, {firstWord}
+                </p>
+                <p className="text-[11px] text-slate-300">
+                  ID: {user.username}
                 </p>
               </div>
             </div>
@@ -120,18 +125,25 @@ export function PortalShell({
         </div>
       </header>
 
-      {/* Clean White Panel Subheader */}
+      {/* Clean White Panel Subheader with Personalized Greeting + Active User ID */}
       <div className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
-          <div className="flex items-center gap-2 text-xs font-semibold text-slate-600 sm:text-sm">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-2.5 sm:px-6">
+          <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-600 sm:text-sm">
             <span className="inline-block h-2 w-2 rounded-full bg-[#E10600]" />
-            <span className="font-bold text-slate-900">
-              {pageTitle || (activeTab === "users" ? "Users & Access" : "Staff Slips")}
+            <span className="font-extrabold text-slate-900">
+              Hi, {displayName}
             </span>
-            <span className="text-slate-400">/</span>
-            <span className="italic text-slate-500">
-              {user.role === "MASTER" ? "Master Panel" : "Outlet User Panel"}
+            <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-bold text-slate-700 ring-1 ring-slate-200">
+              ID: {user.username}
             </span>
+            {pageTitle ? (
+              <>
+                <span className="hidden text-slate-300 sm:inline">&bull;</span>
+                <span className="hidden font-semibold text-slate-600 sm:inline">
+                  {pageTitle}
+                </span>
+              </>
+            ) : null}
           </div>
 
           <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700 md:hidden">

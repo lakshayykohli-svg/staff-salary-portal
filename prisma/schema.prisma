@@ -15,6 +15,7 @@ enum Role {
 enum SlipType {
   SALARY
   ADVANCE
+  SLIP
 }
 
 model PortalConfig {

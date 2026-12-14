@@ -13,8 +13,8 @@ import {
   Loader2,
   MapPin,
   Pencil,
-  Plus,
   Trash2,
+  Upload,
   User as UserIcon,
 } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/apiClient";
@@ -25,7 +25,6 @@ import {
   type OutletItem,
   type PortalUser,
   type SlipItem,
-  type SlipTypeValue,
 } from "@/lib/types";
 import { PortalShell } from "@/components/PortalShell";
 import { Toast, type ToastMessage } from "@/components/Toast";
@@ -70,11 +69,9 @@ export function EmployeeDetailClient({
 
   const [employee, setEmployee] = useState<EmployeeProfile>(initialEmployee);
   const [allSlips, setAllSlips] = useState<SlipItem[]>(initialSlips);
-  const [typeFilter, setTypeFilter] = useState<"ALL" | SlipTypeValue>("ALL");
   const [monthFilter, setMonthFilter] = useState<string>("");
 
   const [uploadOpen, setUploadOpen] = useState(false);
-  const [uploadType, setUploadType] = useState<SlipTypeValue>("SALARY");
   const [viewingSlip, setViewingSlip] = useState<SlipItem | null>(null);
   const [confirmDeleteSlip, setConfirmDeleteSlip] = useState<SlipItem | null>(
     null
@@ -95,38 +92,21 @@ export function EmployeeDetailClient({
     setAllSlips(initialSlips);
   }, [initialSlips]);
 
-  const { counts, availableMonths, filteredSlips } = useMemo(() => {
-    let salaryCount = 0;
-    let advanceCount = 0;
+  const { availableMonths, filteredSlips } = useMemo(() => {
     const months = new Set<string>();
-
     for (const slip of allSlips) {
-      if (slip.type === "SALARY") salaryCount += 1;
-      else if (slip.type === "ADVANCE") advanceCount += 1;
       months.add(slip.slipDate.slice(0, 7));
     }
 
-    const visible = allSlips.filter((slip) => {
-      if (typeFilter !== "ALL" && slip.type !== typeFilter) return false;
-      if (monthFilter && slip.slipDate.slice(0, 7) !== monthFilter) return false;
-      return true;
-    });
+    const visible = monthFilter
+      ? allSlips.filter((slip) => slip.slipDate.slice(0, 7) === monthFilter)
+      : allSlips;
 
     return {
-      counts: {
-        all: salaryCount + advanceCount,
-        salary: salaryCount,
-        advance: advanceCount,
-      },
       availableMonths: Array.from(months).sort((a, b) => b.localeCompare(a)),
       filteredSlips: visible,
     };
-  }, [allSlips, typeFilter, monthFilter]);
-
-  function openUpload(type: SlipTypeValue) {
-    setUploadType(type);
-    setUploadOpen(true);
-  }
+  }, [allSlips, monthFilter]);
 
   function preloadImageSlip(slip: SlipItem) {
     if (!slip.mimeType.startsWith("image/") || typeof window === "undefined") {
@@ -184,6 +164,25 @@ export function EmployeeDetailClient({
     }
   }
 
+  function getSlipBadge(type: SlipItem["type"]) {
+    if (type === "SALARY") {
+      return {
+        label: "Salary",
+        classes: "bg-emerald-100 text-emerald-800",
+      };
+    }
+    if (type === "ADVANCE") {
+      return {
+        label: "Advance",
+        classes: "bg-amber-100 text-amber-800",
+      };
+    }
+    return {
+      label: "Slip",
+      classes: "bg-emerald-100 text-emerald-800",
+    };
+  }
+
   return (
     <PortalShell
       user={user}
@@ -221,13 +220,14 @@ export function EmployeeDetailClient({
                     {employee.outlet.name}
                   </span>
                   <span>
-                    {counts.salary} Salary &bull; {counts.advance} Advance
+                    {allSlips.length}{" "}
+                    {allSlips.length === 1 ? "Slip" : "Slips"} Uploaded
                   </span>
                 </div>
               </div>
             </div>
 
-            {/* Master-Only Edit & Delete Staff Buttons (exclusively inside /employees/[id]) */}
+            {/* Master-Only Edit & Delete Staff Buttons (strictly hidden for normal staff users) */}
             {isMaster ? (
               <div className="flex items-center gap-2">
                 <button
@@ -250,66 +250,25 @@ export function EmployeeDetailClient({
             ) : null}
           </div>
 
-          {/* Primary Action Bar (2 Large Side-by-Side Buttons) */}
-          <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          {/* Single Unified Upload Slip Button */}
+          <div className="mt-4">
             <button
               type="button"
-              onClick={() => openUpload("SALARY")}
-              className="flex min-h-14 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-base font-bold text-white shadow-sm transition hover:bg-emerald-700 active:bg-emerald-800"
+              onClick={() => setUploadOpen(true)}
+              className="flex min-h-14 w-full items-center justify-center gap-2 rounded-xl bg-[#00A878] px-4 text-base font-bold text-white shadow-sm transition hover:bg-[#00946a] active:bg-[#007f5a]"
             >
-              <Plus className="h-5 w-5" />
-              <span>Upload Salary Slip</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => openUpload("ADVANCE")}
-              className="flex min-h-14 items-center justify-center gap-2 rounded-xl bg-amber-600 px-4 text-base font-bold text-white shadow-sm transition hover:bg-amber-700 active:bg-amber-800"
-            >
-              <Plus className="h-5 w-5" />
-              <span>Upload Advance Slip</span>
+              <Upload className="h-5 w-5" />
+              <span>Upload Slip</span>
             </button>
           </div>
         </div>
 
-        {/* History Filters */}
+        {/* History Header & Month Filter */}
         <section aria-label="Slip history" className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2.5">
-            <div className="flex gap-1.5 rounded-xl border border-slate-200 bg-white p-1">
-              <button
-                type="button"
-                onClick={() => setTypeFilter("ALL")}
-                className={`min-h-10 rounded-lg px-3.5 text-sm font-semibold transition ${
-                  typeFilter === "ALL"
-                    ? "bg-[#0d0f12] text-white shadow-2xs"
-                    : "text-slate-600 hover:bg-slate-100"
-                }`}
-              >
-                All ({counts.all})
-              </button>
-              <button
-                type="button"
-                onClick={() => setTypeFilter("SALARY")}
-                className={`min-h-10 rounded-lg px-3.5 text-sm font-semibold transition ${
-                  typeFilter === "SALARY"
-                    ? "bg-emerald-600 text-white shadow-2xs"
-                    : "text-slate-600 hover:bg-emerald-50 hover:text-emerald-800"
-                }`}
-              >
-                Salary ({counts.salary})
-              </button>
-              <button
-                type="button"
-                onClick={() => setTypeFilter("ADVANCE")}
-                className={`min-h-10 rounded-lg px-3.5 text-sm font-semibold transition ${
-                  typeFilter === "ADVANCE"
-                    ? "bg-amber-600 text-white shadow-2xs"
-                    : "text-slate-600 hover:bg-amber-50 hover:text-amber-800"
-                }`}
-              >
-                Advance ({counts.advance})
-              </button>
-            </div>
+            <h2 className="text-base font-bold text-slate-900">
+              Slip History ({allSlips.length})
+            </h2>
 
             <div className="flex items-center gap-2">
               <select
@@ -334,21 +293,21 @@ export function EmployeeDetailClient({
               <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-500">
                 <Calendar className="h-6 w-6" />
               </div>
-              <h2 className="text-base font-bold text-slate-900">
-                {counts.all === 0
+              <h3 className="text-base font-bold text-slate-900">
+                {allSlips.length === 0
                   ? `No slips uploaded yet for ${employee.name} #${employee.empCode}`
-                  : "No slips match this filter"}
-              </h2>
+                  : "No slips match this month"}
+              </h3>
               <p className="mt-1 text-sm text-slate-500">
-                {counts.all === 0
-                  ? "Use the Salary or Advance upload buttons above to add the first slip."
-                  : "Try switching to All or clearing the month filter."}
+                {allSlips.length === 0
+                  ? "Tap Upload Slip above to add the first slip."
+                  : "Try selecting All Months to view all uploaded slips."}
               </p>
             </div>
           ) : (
             <div className="space-y-2.5">
               {filteredSlips.map((slip) => {
-                const isSalary = slip.type === "SALARY";
+                const badge = getSlipBadge(slip.type);
                 const isPdf = slip.mimeType === "application/pdf";
 
                 return (
@@ -373,13 +332,9 @@ export function EmployeeDetailClient({
                           {formatSlipDate(slip.slipDate)}
                         </span>
                         <span
-                          className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-bold ${
-                            isSalary
-                              ? "bg-emerald-100 text-emerald-800"
-                              : "bg-amber-100 text-amber-800"
-                          }`}
+                          className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-bold ${badge.classes}`}
                         >
-                          {isSalary ? "Salary" : "Advance"}
+                          {badge.label}
                         </span>
                         <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
                           {isPdf ? (
@@ -417,7 +372,7 @@ export function EmployeeDetailClient({
                             e.stopPropagation();
                             setConfirmDeleteSlip(slip);
                           }}
-                          aria-label={`Delete ${slip.type.toLowerCase()} slip from ${formatSlipDate(slip.slipDate)}`}
+                          aria-label={`Delete slip from ${formatSlipDate(slip.slipDate)}`}
                           className="flex h-11 w-11 items-center justify-center rounded-xl border border-red-200 bg-red-50 text-red-600 hover:bg-red-100"
                         >
                           <Trash2 className="h-4 w-4" />
@@ -436,7 +391,6 @@ export function EmployeeDetailClient({
         <UploadSlipModal
           open={uploadOpen}
           isMaster={isMaster}
-          initialType={uploadType}
           employeeId={employee.id}
           employeeName={employee.name}
           empCode={employee.empCode}
@@ -453,7 +407,7 @@ export function EmployeeDetailClient({
             setToast({
               id: Date.now(),
               type: "success",
-              text: `${newSlip.type === "SALARY" ? "Salary" : "Advance"} slip uploaded to Google Drive.`,
+              text: "Slip uploaded to Google Drive.",
             });
           }}
         />
@@ -517,8 +471,7 @@ export function EmployeeDetailClient({
               Delete this slip?
             </h2>
             <p className="mt-1.5 text-sm text-slate-600">
-              This will permanently remove the{" "}
-              <strong>{confirmDeleteSlip.type.toLowerCase()}</strong> slip from{" "}
+              This will permanently remove the slip from{" "}
               <strong>{formatSlipDate(confirmDeleteSlip.slipDate)}</strong> and
               move the file to Google Drive trash.
             </p>
@@ -572,7 +525,7 @@ export function EmployeeDetailClient({
             <p className="mt-1.5 text-sm text-slate-600">
               This will permanently delete this staff member from{" "}
               <strong>{employee.outlet.name}</strong> along with all{" "}
-              <strong>{counts.all}</strong> uploaded slip(s) and move their
+              <strong>{allSlips.length}</strong> uploaded slip(s) and move their
               Google Drive folder to trash.
             </p>
             <div className="mt-5 flex gap-2.5">

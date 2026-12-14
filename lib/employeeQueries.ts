@@ -12,6 +12,7 @@ interface RawEmployeeSummaryRow {
   outletName: string;
   salaryCount: number;
   advanceCount: number;
+  totalSlips: number;
   latestSlipDate: Date | null;
 }
 
@@ -59,6 +60,7 @@ export async function queryEmployeeSummaries(params: {
       o."name" AS "outletName",
       COALESCE(SUM(CASE WHEN s."type" = 'SALARY' THEN 1 ELSE 0 END), 0)::int AS "salaryCount",
       COALESCE(SUM(CASE WHEN s."type" = 'ADVANCE' THEN 1 ELSE 0 END), 0)::int AS "advanceCount",
+      COUNT(s."id")::int AS "totalSlips",
       MAX(s."slipDate") AS "latestSlipDate"
     FROM "Employee" e
     INNER JOIN "Outlet" o ON o."id" = e."outletId"
@@ -71,6 +73,7 @@ export async function queryEmployeeSummaries(params: {
   return rows.map((row) => {
     const salaryCount = Number(row.salaryCount) || 0;
     const advanceCount = Number(row.advanceCount) || 0;
+    const totalSlips = Number(row.totalSlips) || 0;
     return {
       id: row.id,
       empCode: row.empCode,
@@ -87,7 +90,7 @@ export async function queryEmployeeSummaries(params: {
       },
       salaryCount,
       advanceCount,
-      totalSlips: salaryCount + advanceCount,
+      totalSlips,
       latestSlipDate: row.latestSlipDate
         ? row.latestSlipDate instanceof Date
           ? row.latestSlipDate.toISOString()

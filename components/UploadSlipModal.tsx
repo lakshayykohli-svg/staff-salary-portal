@@ -27,13 +27,11 @@ import {
   formatSlipDate,
   getLiveIstDateString,
   type SlipItem,
-  type SlipTypeValue,
 } from "@/lib/types";
 
 interface UploadSlipModalProps {
   open: boolean;
   isMaster: boolean;
-  initialType: SlipTypeValue;
   employeeId: string;
   employeeName: string;
   empCode: string;
@@ -53,7 +51,6 @@ const ALLOWED_TYPES = new Set([
 export function UploadSlipModal({
   open,
   isMaster,
-  initialType,
   employeeId,
   employeeName,
   empCode,
@@ -66,7 +63,6 @@ export function UploadSlipModal({
   const streamRef = useRef<MediaStream | null>(null);
   const wasOpenRef = useRef(false);
 
-  const [slipType, setSlipType] = useState<SlipTypeValue>(initialType);
   const [slipDate, setSlipDate] = useState<string>(getLiveIstDateString);
   const [note, setNote] = useState("");
   const [preparedFile, setPreparedFile] = useState<File | null>(null);
@@ -103,7 +99,6 @@ export function UploadSlipModal({
     }
     if (!wasOpenRef.current) {
       wasOpenRef.current = true;
-      setSlipType(initialType);
       setSlipDate(getLiveIstDateString());
       setNote("");
       setPreparedFile(null);
@@ -117,7 +112,7 @@ export function UploadSlipModal({
       setCameraFacing("environment");
       setError("");
     }
-  }, [open, initialType, stopCamera]);
+  }, [open, stopCamera]);
 
   useEffect(() => {
     return () => {
@@ -143,7 +138,6 @@ export function UploadSlipModal({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [open, uploading, compressing, cameraOpen, onClose, stopCamera]);
 
-  // Attach MediaStream once the <video> element mounts inside cameraOpen view.
   useEffect(() => {
     if (cameraOpen && videoRef.current && streamRef.current) {
       videoRef.current.srcObject = streamRef.current;
@@ -227,7 +221,11 @@ export function UploadSlipModal({
         return null;
       });
       setOriginalSize(rawFile.size);
-      setPreparedFile(new File([rawFile], rawFile.name || "slip.pdf", { type: "application/pdf" }));
+      setPreparedFile(
+        new File([rawFile], rawFile.name || "slip.pdf", {
+          type: "application/pdf",
+        })
+      );
       return;
     }
 
@@ -240,7 +238,6 @@ export function UploadSlipModal({
         const { default: imageCompression } = await import(
           "browser-image-compression"
         );
-        // Disable web worker to prevent Samsung Internet / Android WebView worker errors or page reloads.
         const compressedBlob = await imageCompression(rawFile, {
           maxSizeMB: 0.25,
           maxWidthOrHeight: 1280,
@@ -286,14 +283,15 @@ export function UploadSlipModal({
     void processSelectedFile(file);
   }
 
-  async function openRearCamera(preferredFacing: "environment" | "user" = "environment") {
+  async function openRearCamera(
+    preferredFacing: "environment" | "user" = "environment"
+  ) {
     setError("");
     if (
       typeof navigator === "undefined" ||
       !navigator.mediaDevices ||
       !navigator.mediaDevices.getUserMedia
     ) {
-      // Fallback for non-HTTPS local IP or browsers without getUserMedia
       cameraInputRef.current?.click();
       return;
     }
@@ -304,7 +302,6 @@ export function UploadSlipModal({
     try {
       let stream: MediaStream;
       try {
-        // Force exact rear ('environment') camera first so Samsung/Android browsers don't open front camera.
         stream = await navigator.mediaDevices.getUserMedia({
           audio: false,
           video: {
@@ -314,7 +311,6 @@ export function UploadSlipModal({
           },
         });
       } catch {
-        // Fallback if device only has one camera or rejects 'exact'
         stream = await navigator.mediaDevices.getUserMedia({
           audio: false,
           video: {
@@ -330,7 +326,10 @@ export function UploadSlipModal({
       setCameraOpen(true);
     } catch (err) {
       const errName = (err as { name?: string })?.name;
-      if (errName === "NotAllowedError" || errName === "PermissionDeniedError") {
+      if (
+        errName === "NotAllowedError" ||
+        errName === "PermissionDeniedError"
+      ) {
         setError(
           "Camera permission was blocked. Please allow camera access or use 'Choose Image or PDF'."
         );
@@ -394,7 +393,7 @@ export function UploadSlipModal({
     try {
       const formData = new FormData();
       formData.append("employeeId", employeeId);
-      formData.append("type", slipType);
+      formData.append("type", "SLIP");
       if (isMaster) {
         formData.append("slipDate", slipDate);
       }
@@ -419,8 +418,6 @@ export function UploadSlipModal({
     }
   }
 
-  const isSalary = slipType === "SALARY";
-
   return (
     <div
       className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 p-0 backdrop-blur-[1px] sm:items-center sm:p-4"
@@ -444,7 +441,7 @@ export function UploadSlipModal({
               Upload Slip &bull; {employeeName} #{empCode}
             </h2>
             <p className="text-xs text-slate-500">
-              Saved privately in Google Drive &amp; linked immediately
+              Salary or Advance slip saved privately in Google Drive
             </p>
           </div>
           <button
@@ -458,32 +455,6 @@ export function UploadSlipModal({
             className="flex h-10 w-10 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 hover:text-slate-900"
           >
             <X className="h-5 w-5" />
-          </button>
-        </div>
-
-        {/* Type Switcher */}
-        <div className="mb-4 grid grid-cols-2 gap-2 rounded-xl bg-slate-100 p-1">
-          <button
-            type="button"
-            onClick={() => setSlipType("SALARY")}
-            className={`min-h-11 rounded-lg text-sm font-bold transition ${
-              isSalary
-                ? "bg-emerald-600 text-white shadow-xs"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            Salary Slip
-          </button>
-          <button
-            type="button"
-            onClick={() => setSlipType("ADVANCE")}
-            className={`min-h-11 rounded-lg text-sm font-bold transition ${
-              !isSalary
-                ? "bg-amber-600 text-white shadow-xs"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            Advance Slip
           </button>
         </div>
 
@@ -505,7 +476,10 @@ export function UploadSlipModal({
                 htmlFor="slip-date"
                 className="mb-1.5 block text-sm font-semibold text-slate-800"
               >
-                Slip Date <span className="text-xs font-normal text-slate-500">(Master Admin can backdate)</span>
+                Slip Date{" "}
+                <span className="text-xs font-normal text-slate-500">
+                  (Master Admin can backdate)
+                </span>
               </label>
               <div className="relative">
                 <Calendar className="pointer-events-none absolute top-1/2 left-3.5 h-5 w-5 -translate-y-1/2 text-[#E10600]" />
@@ -572,7 +546,9 @@ export function UploadSlipModal({
                     className="max-h-72 w-full object-contain"
                   />
                   <span className="absolute top-2 left-2 rounded-full bg-black/70 px-2.5 py-0.5 text-[11px] font-semibold text-white">
-                    {cameraFacing === "environment" ? "Back Camera" : "Front Camera"}
+                    {cameraFacing === "environment"
+                      ? "Back Camera"
+                      : "Front Camera"}
                   </span>
                 </div>
 
@@ -717,7 +693,8 @@ export function UploadSlipModal({
               htmlFor="slip-note"
               className="mb-1.5 block text-sm font-semibold text-slate-800"
             >
-              Note / Amount <span className="font-normal text-slate-400">(Optional)</span>
+              Note / Amount{" "}
+              <span className="font-normal text-slate-400">(Optional)</span>
             </label>
             <input
               id="slip-note"
@@ -725,11 +702,7 @@ export function UploadSlipModal({
               maxLength={200}
               value={note}
               onChange={(e) => setNote(e.target.value)}
-              placeholder={
-                isSalary
-                  ? "e.g. Salary ₹18,500"
-                  : "e.g. Advance ₹3,000 cash"
-              }
+              placeholder="e.g. Salary ₹18,500 or Advance ₹3,000"
               className="min-h-12 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-base text-slate-900 placeholder:text-slate-400 focus:border-[#E10600] focus:ring-2 focus:ring-[#E10600]/15 focus:outline-none"
             />
           </div>
@@ -750,11 +723,7 @@ export function UploadSlipModal({
             <button
               type="submit"
               disabled={uploading || compressing || !preparedFile || cameraOpen}
-              className={`flex min-h-12 flex-[1.5] items-center justify-center gap-2 rounded-xl px-4 text-sm font-bold text-white shadow-sm transition disabled:cursor-not-allowed disabled:opacity-60 ${
-                isSalary
-                  ? "bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800"
-                  : "bg-amber-600 hover:bg-amber-700 active:bg-amber-800"
-              }`}
+              className="flex min-h-12 flex-[1.5] items-center justify-center gap-2 rounded-xl bg-[#00A878] px-4 text-sm font-bold text-white shadow-sm transition hover:bg-[#00946a] active:bg-[#007f5a] disabled:cursor-not-allowed disabled:opacity-60"
             >
               {uploading ? (
                 <>
@@ -764,9 +733,7 @@ export function UploadSlipModal({
               ) : (
                 <>
                   <Upload className="h-4 w-4" />
-                  <span>
-                    Upload {isSalary ? "Salary" : "Advance"} Slip
-                  </span>
+                  <span>Upload Slip</span>
                 </>
               )}
             </button>

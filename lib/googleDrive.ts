@@ -75,7 +75,12 @@ export function buildSlipFileName(params: {
   mimeType: string;
 }): string {
   const datePart = params.slipDate.toISOString().slice(0, 10);
-  const typeLabel = params.type === "SALARY" ? "Salary" : "Advance";
+  const typeLabel =
+    params.type === "SALARY"
+      ? "Salary"
+      : params.type === "ADVANCE"
+        ? "Advance"
+        : "Slip";
   const codePart = sanitizeSegment(params.empCode);
   const namePart = sanitizeSegment(params.employeeName);
   const ext = MIME_EXTENSIONS[params.mimeType] ?? "bin";
@@ -237,6 +242,17 @@ async function resolveAndCacheTargetFolder(
     forceVerify
   );
 
+  // Unified SLIP uploads go straight into the employee's folder (<EmpCode>_<Name>).
+  if (slipType === "SLIP") {
+    if (empRes.changed) {
+      await prisma.employee.update({
+        where: { id: employee.id },
+        data: { driveFolderId: empRes.folderId },
+      });
+    }
+    return empRes.folderId;
+  }
+
   const typeFolderName = slipType === "SALARY" ? "Salary" : "Advance";
   const cachedTypeFolderId =
     slipType === "SALARY" ? employee.salaryFolderId : employee.advanceFolderId;
@@ -310,7 +326,9 @@ export async function uploadSlipToDrive(params: {
   const cachedTargetFolderId =
     params.slipType === "SALARY"
       ? params.employee.salaryFolderId
-      : params.employee.advanceFolderId;
+      : params.slipType === "ADVANCE"
+        ? params.employee.advanceFolderId
+        : params.employee.driveFolderId;
 
   try {
     if (cachedTargetFolderId) {
